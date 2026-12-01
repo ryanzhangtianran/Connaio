@@ -23,16 +23,18 @@ static void setTray(void *item, const void *icon, int iconLen, const char *badge
 		NSStatusBarButton *button = ((NSStatusItem *)item).button;
 		CGFloat h = NSStatusBar.systemStatusBar.thickness, px = NSScreen.mainScreen.backingScaleFactor;
 		CGFloat (^snap)(CGFloat) = ^CGFloat(CGFloat v) { return round(v * px) / px; };
-		CGFloat catW = round(h * trayIcon.size.width / trayIcon.size.height);
+		// the cat a step under the bar's height, its ink ~17pt on a 24pt bar: as tall as WeChat's beside it
+		CGFloat s = round(h * 0.85), y0 = round((h - s) / 2);
+		CGFloat catW = round(s * trayIcon.size.width / trayIcon.size.height);
 		// the mode as a Surge-style badge: a rounded square at the cat's lower right, letter knocked out
-		NSFont *bf = [NSFont systemFontOfSize:round(h * 0.39) * 0.75 weight:NSFontWeightHeavy];
+		NSFont *bf = [NSFont systemFontOfSize:round(s * 0.39) * 0.75 weight:NSFontWeightHeavy];
 		NSDictionary *ba = @{NSFontAttributeName: bf};
-		CGFloat side = round(h * 0.39), iconW = b ? catW + round(h * 0.2) : catW; // Surge-sized
-		NSRect box = NSMakeRect(iconW - side, round(h * 0.1), side, side);
+		CGFloat side = round(s * 0.39), iconW = b ? catW + round(s * 0.2) : catW; // Surge-sized
+		NSRect box = NSMakeRect(iconW - side, y0 + round(s * 0.1), side, side);
 		NSImage *img = [NSImage imageWithSize:NSMakeSize(iconW, h) flipped:NO drawingHandler:^BOOL(NSRect r) {
 			CGContextRef cg = NSGraphicsContext.currentContext.CGContext;
 			CGContextBeginTransparencyLayer(cg, NULL);
-			[trayIcon drawInRect:NSMakeRect(0, 0, catW, h)];
+			[trayIcon drawInRect:NSMakeRect(0, y0, catW, s)];
 			if (b) {
 				NSGraphicsContext *ctx = NSGraphicsContext.currentContext;
 				ctx.compositingOperation = NSCompositingOperationClear; // a gap between badge and cat
