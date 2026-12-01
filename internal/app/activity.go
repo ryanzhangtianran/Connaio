@@ -388,6 +388,9 @@ func clientOf(c Conn) (name, icon string) {
 	}
 	name, icon = c.Process, c.Path
 	if b := bundleOf(c.Path); b != "" {
+		if p := bundleOf(parentApp(c)); p != "" {
+			b = p // a bundle another app started counts towards it: Claude Code's own claude.app is Claude's
+		}
 		icon, name = b, strings.TrimSuffix(filepath.Base(b), ".app")
 	} else if app := appName(c.Path); app != "" {
 		name = app // Linux: the installed application the executable belongs to (chrome is Google Chrome)

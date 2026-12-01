@@ -260,6 +260,10 @@ func TestClientOfSystemService(t *testing.T) {
 	if n, i := clientOf(Conn{Process: cmd, Path: "/opt/homebrew/bin/" + cmd, Ancestors: []string{"/bin/zsh", ghostty}}); n != "Ghostty" || i != "/Applications/Ghostty.app" {
 		t.Errorf("a command exited before it was looked up, its ancestors read by the core: %q %q", n, i)
 	}
+	claudeCode := "/Users/x/Library/Application Support/Claude/claude-code/2.1.331/5cdc5c10ac5c/claude.app/Contents/MacOS/claude"
+	if n, i := clientOf(Conn{Process: "claude", Path: claudeCode, Ancestors: []string{"/Applications/Claude.app/Contents/Helpers/disclaimer", "/Applications/Claude.app/Contents/MacOS/Claude"}}); n != "Claude" || i != "/Applications/Claude.app" {
+		t.Errorf("a bundle started by another app: %q %q, want Claude", n, i)
+	}
 	if n, _ := clientOf(Conn{Process: cmd, Path: "/opt/homebrew/bin/" + cmd, Ancestors: []string{"/usr/sbin/cron"}}); n != name {
 		t.Errorf("a command with no app among its ancestors: %q, want %q", n, name)
 	}
