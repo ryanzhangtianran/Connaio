@@ -67,10 +67,9 @@ tasks:
       DMG_FILES: '{{.DMG_FILES | default ""}}'
 
   create:app:bundle:
-    summary: Creates the `.app` bundle (APP_SUFFIX .dev and PLIST Info.dev.plist for `run`) and signs it
+    summary: Creates the `.app` bundle and signs it
     vars:
-      APP: '{{.BIN_DIR}}/{{.BUNDLE_NAME}}{{.APP_SUFFIX}}.app'
-      PLIST: '{{.PLIST | default "build/darwin/Info.plist"}}'
+      APP: '{{.BIN_DIR}}/{{.BUNDLE_NAME}}.app'
     cmds:
       # A reused bundle can acquire Finder metadata in synced folders. Build a
       # fresh bundle so codesign never has to replace a contaminated signature.
@@ -87,7 +86,7 @@ tasks:
       # the root daemon, run from the bundle (SMAppService, internal/daemon)
       - mkdir -p "{{.APP}}/Contents/Library/LaunchDaemons"
       - cp build/darwin/daemon.plist "{{.APP}}/Contents/Library/LaunchDaemons/com.ryanzhangtianran.connaio.core.plist"
-      - sed "s/__VERSION__/{{.VERSION}}/g" "{{.PLIST}}" > "{{.APP}}/Contents/Info.plist" # the version is the git tag
+      - sed "s/__VERSION__/{{.VERSION}}/g" build/darwin/Info.plist > "{{.APP}}/Contents/Info.plist" # the version is the git tag
       - task: codesign:adhoc
         vars:
           APP: '{{.APP}}'
@@ -104,14 +103,3 @@ tasks:
     vars:
       KEYCHAIN_IDENTITY:
         sh: security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}' | grep . || echo -
-
-  run:
-    summary: Bundles the last build as Connaio.dev.app, signed ad-hoc, and runs it
-    cmds:
-      - wails3 tool prepare-macos-output --dir "{{.BIN_DIR}}"
-      - task: create:app:bundle
-        vars:
-          APP_SUFFIX: .dev
-          PLIST: build/darwin/Info.dev.plist
-          SIGN_IDENTITY: '-'
-      - '"{{.BIN_DIR}}/{{.BUNDLE_NAME}}.dev.app/Contents/MacOS/{{.BUNDLE_NAME}}"'
