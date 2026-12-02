@@ -24,7 +24,8 @@ static void setTray(void *item, const void *icon, int iconLen, const char *badge
 		CGFloat h = NSStatusBar.systemStatusBar.thickness, px = NSScreen.mainScreen.backingScaleFactor;
 		CGFloat (^snap)(CGFloat) = ^CGFloat(CGFloat v) { return round(v * px) / px; };
 		// the cat a step under the bar's height, its ink ~17pt on a 24pt bar: as tall as WeChat's beside it
-		CGFloat s = round(h * 0.85), y0 = round((h - s) / 2);
+		// measured on screen: centred by the image the cat's ears read ~1pt high beside its neighbours
+		CGFloat s = round(h * 0.85), y0 = round((h - s) / 2) - 1;
 		CGFloat catW = round(s * trayIcon.size.width / trayIcon.size.height);
 		// the mode as a Surge-style badge: a rounded square at the cat's lower right, letter knocked out
 		NSFont *bf = [NSFont systemFontOfSize:round(s * 0.39) * 0.75 weight:NSFontWeightHeavy];
