@@ -66,7 +66,7 @@ func markLogin(profile map[string]any) {
 	for _, x := range proxies {
 		p, _ := x.(map[string]any)
 		blank := func(k string) bool { s, _ := p[k].(string); return s == "" }
-		if p["type"] == "easyconnect" && (blank("username") || blank("password")) || p["type"] == "tailscale" && blank("auth-key") {
+		if (p["type"] == "easyconnect" || p["type"] == "ruijie") && (blank("username") || blank("password")) || p["type"] == "tailscale" && blank("auth-key") {
 			p[LoginKey] = true
 		}
 	}

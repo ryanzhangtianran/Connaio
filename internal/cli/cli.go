@@ -47,7 +47,7 @@ var Usage = usage(`用法：connaio [命令] [选项] [参数]
 	{"tunnel start|stop <名称>", "启动或停止隧道"},
 	{"vpns", "VPN 状态"},
 	{"vpn reconnect <名称>", "重新连接 VPN"},
-	{"vpn login <名称>", "登录订阅中的 VPN（EasyConnect 在此输入账号，Tailscale 给出登录链接）"},
+	{"vpn login <名称>", "登录订阅中的 VPN（EasyConnect/Ruijie 在此输入账号，Tailscale 给出登录链接）"},
 	{"vpn logout <名称>", "退出登录（断开 VPN）"},
 	{"enhanced [on|off]", "查看、开启或关闭 TUN 模式"},
 	{"partial [on|off]", "查看、开启或关闭部分 TUN"},
@@ -370,7 +370,7 @@ func vpnLogin(c *client, name string, out io.Writer) error {
 		return errors.New(name + " 无需登录；重新登录请先 connaio vpn logout " + name)
 	}
 	var user, pass, totp string
-	if vpns[i].Proxy["type"] == "easyconnect" {
+	if typ := vpns[i].Proxy["type"]; typ == "easyconnect" || typ == "ruijie" {
 		in := bufio.NewReader(os.Stdin)
 		ask := func(label string, hidden bool) (string, error) {
 			fmt.Fprint(out, label)
@@ -386,7 +386,7 @@ func vpnLogin(c *client, name string, out io.Writer) error {
 			return strings.TrimSpace(line), nil
 		}
 		if user, err = ask("用户名：", false); err == nil {
-			if pass, err = ask("密码：", true); err == nil {
+			if pass, err = ask("密码：", true); err == nil && typ == "easyconnect" {
 				totp, err = ask("TOTP 密钥（没有则直接回车）：", true)
 			}
 		}

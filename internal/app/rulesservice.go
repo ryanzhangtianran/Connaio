@@ -118,7 +118,14 @@ func (s *CoreService) ReverseTunnels() ([]Tunnel, error) {
 	return resp.Tunnels, err
 }
 
-func (s *CoreService) EasyConnects() ([]EasyConnectTunnel, error) { return easyConnects(s.core) }
+func (s *CoreService) EasyConnects() ([]EasyConnectTunnel, error) {
+	ec, err1 := easyConnects(s.core)
+	rj, err2 := ruijies(s.core)
+	if err1 != nil && err2 != nil {
+		return nil, err1
+	}
+	return append(ec, rj...), nil
+}
 
 // TailscaleStatus is one Tailscale outbound's login state, from the core: State is tailscale's
 // (NeedsLogin with AuthURL, Running with IPs, …), "" with Error.
@@ -177,6 +184,14 @@ func easyConnects(c *core.Core) ([]EasyConnectTunnel, error) {
 	return resp.Tunnels, err
 }
 
+func ruijies(c *core.Core) ([]EasyConnectTunnel, error) {
+	var resp struct {
+		Tunnels []EasyConnectTunnel `json:"tunnels"`
+	}
+	err := c.Do(context.Background(), http.MethodGet, "/ruijie", nil, &resp)
+	return resp.Tunnels, err
+}
+
 // streamLogs forwards core log lines to the frontend, reconnecting on errors: all it gives, the core
 // itself holding back what is below its log-level (通用 日志级别, info unless set lower).
 func (s *CoreService) streamLogs(ctx context.Context) {
@@ -186,7 +201,7 @@ func (s *CoreService) streamLogs(ctx context.Context) {
 			l.Time = time.Now().Format("15:04:05")
 			keepLog(l)
 			emit("log", l)
-			if (l.Level == "warning" || l.Level == "error") && strings.Contains(l.Payload, "[EasyConnect]") {
+			if (l.Level == "warning" || l.Level == "error") && (strings.Contains(l.Payload, "[EasyConnect]") || strings.Contains(l.Payload, "[Ruijie]")) {
 				if _, after, ok := strings.Cut(l.Payload, ")"); ok {
 					notify("warning", "VPN：%s", strings.TrimSpace(after))
 				}

@@ -19,6 +19,9 @@ prepend-proxies:
   - name: VPN
     type: easyconnect
     server: a.edu
+  - name: RJ
+    type: ruijie
+    server: r.edu
   - name: N
     type: socks5
     server: b.com
@@ -26,6 +29,7 @@ prepend-proxies:
 prepend-rules:
   - DOMAIN,a.com,DIRECT
   - IP-CIDR,10.0.0.0/8,VPN,no-resolve
+  - RUIJIE,RJ,RJ
   - PROCESS-ANCESTOR,ghostty,N
 reverse-tunnels:
   - name: t
@@ -42,7 +46,7 @@ reverse-tunnels:
 			t.Errorf("%q should be in the Clash part only:\n%s\n---\n%s", want, clash, connaio)
 		}
 	}
-	for _, want := range []string{"use-system-resolvers", "name: VPN", "10.0.0.0/8,VPN", "PROCESS-ANCESTOR", "reverse-tunnels"} {
+	for _, want := range []string{"use-system-resolvers", "name: VPN", "name: RJ", "10.0.0.0/8,VPN", "RUIJIE,RJ,RJ", "PROCESS-ANCESTOR", "reverse-tunnels"} {
 		if !strings.Contains(connaio, want) || strings.Contains(clash, want) {
 			t.Errorf("%q should be in the Connaio part only:\n%s\n---\n%s", want, clash, connaio)
 		}

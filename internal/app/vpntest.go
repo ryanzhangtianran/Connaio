@@ -64,25 +64,38 @@ func (s *ToolService) VPNTest(target string) ([]string, error) {
 	return nil, errors.New("连接超时：目标没有响应")
 }
 
-// VPNProbe logs in to an EasyConnect gateway with settings that aren't saved yet and reports what
-// it handed out; the core logs out again at once.
+// VPNProbe logs in to an EasyConnect or Ruijie gateway with settings that aren't saved yet and
+// reports what it handed out; the core logs out again at once.
 func (s *ToolService) VPNProbe(spec map[string]any) ([]string, error) {
 	var resp struct {
-		Address string   `json:"address"`
-		Ranges  int      `json:"ranges"`
-		Domains int      `json:"domains"`
-		DNS     []string `json:"dns"`
-		Message string   `json:"message"`
+		Address  string   `json:"address"`
+		Endpoint string   `json:"endpoint"`
+		Ranges   int      `json:"ranges"`
+		Domains  int      `json:"domains"`
+		DNS      []string `json:"dns"`
+		Message  string   `json:"message"`
+	}
+	path := "/easyconnect/test"
+	if spec["type"] == "ruijie" {
+		path = "/ruijie/test"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
 	defer cancel()
-	if err := s.cs.core.Do(ctx, http.MethodPost, "/easyconnect/test", spec, &resp); err != nil {
-		// the core's answer is "POST /easyconnect/test: 502 Bad Gateway <reason>": the reason is what matters
+	if err := s.cs.core.Do(ctx, http.MethodPost, path, spec, &resp); err != nil {
+		// the core's answer is "POST /.../test: 502 Bad Gateway <reason>": the reason is what matters
 		msg := err.Error()
 		if _, after, ok := strings.Cut(msg, "Bad Gateway "); ok {
 			msg = after
 		}
 		return nil, fmt.Errorf("登录失败：%s", msg)
+	}
+	if spec["type"] == "ruijie" {
+		lines := []string{fmt.Sprintf("登录成功，隧道地址 %s", resp.Address)}
+		detail := fmt.Sprintf("网关路由 %d 个网段", resp.Ranges)
+		if len(resp.DNS) > 0 {
+			detail += "，DNS " + strings.Join(resp.DNS, ", ")
+		}
+		return append(lines, detail), nil
 	}
 	return []string{
 		fmt.Sprintf("登录成功，隧道地址 %s", resp.Address),

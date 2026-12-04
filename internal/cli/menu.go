@@ -755,14 +755,19 @@ func vpnForm(id, title string) tea.Cmd {
 		signInWith := func(user, pass, totp string) tea.Cmd {
 			return captureFn(title, func(out io.Writer) error { return signIn(c, name, user, pass, totp, out) })
 		}
-		if vpns[i].Proxy["type"] != "easyconnect" {
+		typ := vpns[i].Proxy["type"]
+		if typ != "easyconnect" && typ != "ruijie" {
 			return signInWith("", "", "")
 		}
 		user, pass, totp := "", "", ""
-		return ask(title, func() tea.Cmd { return signInWith(user, pass, totp) },
+		fields := []huh.Field{
 			huh.NewInput().Title("用户名").Value(&user),
 			huh.NewInput().Title("密码").EchoMode(huh.EchoModePassword).Value(&pass),
-			huh.NewInput().Title("TOTP 密钥").Description("没有则留空").EchoMode(huh.EchoModePassword).Value(&totp))
+		}
+		if typ == "easyconnect" {
+			fields = append(fields, huh.NewInput().Title("TOTP 密钥").Description("没有则留空").EchoMode(huh.EchoModePassword).Value(&totp))
+		}
+		return ask(title, func() tea.Cmd { return signInWith(user, pass, totp) }, fields...)
 	}, huh.NewSelect[int]().Title(map[string]string{"login": "要登录的 VPN", "logout": "要断开的 VPN"}[id]).Options(opts...).Value(&i))
 }
 

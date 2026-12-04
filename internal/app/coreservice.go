@@ -422,7 +422,7 @@ const vpnTestURL = "http://connect.rom.miui.com/generate_204"
 
 // vpnNode says whether a node of the core's type is a VPN, measured against vpnTestURL.
 func vpnNode(coreType string) bool {
-	return slices.Contains([]string{"EasyConnect", "WireGuard", "OpenVPN", "Tailscale"}, coreType)
+	return slices.Contains([]string{"EasyConnect", "Ruijie", "WireGuard", "OpenVPN", "Tailscale"}, coreType)
 }
 
 // testURLFor picks the test URL for a node of the core's type.

@@ -13,8 +13,8 @@ import PasswordInput from "./PasswordInput";
 const defaultName = "VPN";
 // lan: another Connaio on the LAN that is connected to the VPN, used through its proxy port (an http
 // node marked connaio-lan), so one account is signed in once
-const types: Record<string, string> = { easyconnect: "EasyConnect", wireguard: "WireGuard", openvpn: "OpenVPN", tailscale: "Tailscale", lan: "LAN" };
-const defaultPort: Record<string, string> = { easyconnect: "443", lan: "7890" };
+const types: Record<string, string> = { easyconnect: "EasyConnect", ruijie: "Ruijie", wireguard: "WireGuard", openvpn: "OpenVPN", tailscale: "Tailscale", lan: "LAN" };
+const defaultPort: Record<string, string> = { easyconnect: "443", ruijie: "443", lan: "7890" };
 const noServer = new Set(["openvpn", "tailscale"]); // the address comes from the file, or the control plane
 
 const stateLabel: Record<string, string> = { up: "已连接", connecting: "连接中", login: "待登录", down: "未连接" };
@@ -199,9 +199,11 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
   const text = (k: string, placeholder: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => <input {...plain} className="grow" placeholder={placeholder} value={form[k] ?? ""} onChange={set(k)} {...extra} />;
   const secret = (k: string, placeholder: string) => <PasswordInput className="grow" placeholder={placeholder} value={form[k] ?? ""} onChange={set(k)} />;
 
+  const isSSLVPN = form.type === "easyconnect" || form.type === "ruijie";
   const ready = (() => {
     switch (form.type) {
-      case "easyconnect": return form.server?.trim() && form.username?.trim() && form.password;
+      case "easyconnect":
+      case "ruijie": return form.server?.trim() && form.username?.trim() && form.password;
       case "wireguard": return form.server?.trim() && form["private-key"]?.trim() && form["public-key"]?.trim() && form.ip?.trim();
       case "openvpn": return form["ovpn-config"]?.trim();
       case "tailscale": return true; // without an auth key the core logs a login link
@@ -222,6 +224,9 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
     switch (form.type) {
       case "easyconnect":
         str("server"); num("port", 443); str("username"); str("password"); str("totp-secret");
+        break;
+      case "ruijie":
+        str("server"); num("port", 443); str("username"); str("password"); str("realm");
         break;
       case "wireguard":
         str("server"); num("port"); str("private-key"); str("public-key"); str("pre-shared-key"); str("ip"); str("ipv6"); num("mtu");
@@ -304,7 +309,7 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
         ? <button className="btn small-btn primary" onClick={() => openURL(live.authURL!)}>登录</button>
         : <span className="muted small">正在获取登录链接…</span>)}
     </div>
-  ) : saved && form.type === "easyconnect" ? (<>
+  ) : saved && isSSLVPN ? (<>
     <div className="vpn-facts">
       <Fact label="状态"><span className={stateClass[tunnel?.state ?? "down"]}>{stateLabel[tunnel?.state ?? "down"]}</span></Fact>
       {tunnel?.address && <Fact label="隧道地址"><span className="selectable">{tunnel.address}</span></Fact>}
@@ -318,7 +323,7 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
     title: "子网路由", rows: tailnetRows, head: ["网段", "节点"], empty: "Tailnet 中没有节点发布子网路由",
     note: "勾选的网段经此 VPN 转发，并开启「接受子网路由」",
     onPick: () => setForm({ ...form, "accept-routes": "true" }),
-  } : null) : form.type === "easyconnect" && gatewayRows.length ? {
+  } : null) : isSSLVPN && gatewayRows.length ? {
     title: "网关路由", rows: gatewayRows, head: ["网段或域名", "端口", "协议"], empty: "",
     note: "勾选的网段经此 VPN 转发，不含端口与协议限制", onPick: undefined,
   } : null;
@@ -326,7 +331,7 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
   return (
     <Dialog title={initial ? `编辑 ${prevName}` : "添加 VPN"} className="wide vpn-editor" locked={dirty || busy || probing} onClose={onDone} foot={<>
       {initial && <button className={`btn ${armed ? "armed" : ""}`} disabled={busy} onClick={() => confirm("remove", remove)}>{armed ? "确认删除" : "删除"}</button>}
-      {form.type === "easyconnect" && tunnel?.state !== "up" && <button className="btn" disabled={probing || !ready || !status.running || tunnel?.state === "connecting"} onClick={probeGateway}>{probing ? "登录中…" : "测试登录"}</button>}
+      {isSSLVPN && tunnel?.state !== "up" && <button className="btn" disabled={probing || !ready || !status.running || tunnel?.state === "connecting"} onClick={probeGateway}>{probing ? "登录中…" : "测试登录"}</button>}
       <span className="grow" />
       {saved && !fromProfile && <button className="btn" disabled={busy} onClick={disconnect}>断开</button>}
       <button className="btn" disabled={busy} onClick={onDone}>取消</button>
@@ -339,7 +344,7 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
         <select style={{ width: 150 }} value={form.type} disabled={saved || fromProfile} onChange={(e) => setForm({ ...empty, type: e.target.value, port: defaultPort[e.target.value] ?? "" })}>
           {Object.entries(types).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        {!noServer.has(form.type) && text("server", { easyconnect: "网关地址，如 vpn.example.edu.cn", lan: "另一台设备的局域网 IP，如 192.168.1.20" }[form.type] ?? "服务器地址", { disabled: needsLogin })}
+        {!noServer.has(form.type) && text("server", { easyconnect: "网关地址，如 vpn.example.edu.cn", ruijie: "网关地址，如 vpn.example.edu.cn", lan: "另一台设备的局域网 IP，如 192.168.1.20" }[form.type] ?? "服务器地址", { disabled: needsLogin })}
         {!noServer.has(form.type) && <input style={{ width: 80 }} disabled={needsLogin} placeholder={defaultPort[form.type] ?? "端口"} value={form.port ?? ""} onChange={set("port")} />}
       </div>
       {needsLogin && <div className="muted small" style={{ margin: "4px 0 8px" }}>{form.type === "tailscale"
@@ -351,6 +356,10 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
       {form.type === "easyconnect" && <>
         <div className="form pair">{text("username", "用户名")}{secret("password", "密码")}</div>
         <div className="form">{secret("totp-secret", "TOTP 密钥，可选")}</div>
+      </>}
+      {form.type === "ruijie" && <>
+        <div className="form pair">{text("username", "用户名")}{secret("password", "密码")}</div>
+        <div className="form">{text("realm", "认证域，可选，默认 user")}</div>
       </>}
       {form.type === "wireguard" && <>
         <div className="form pair">{secret("private-key", "本机私钥")}{text("public-key", "对端公钥")}</div>
@@ -372,7 +381,7 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
       {!needsLogin && <>
       <div className="label section-label">直连网络</div>
       <KVRow kinds={bypassKinds} items={bypass} onChange={setBypass} fill={{ label: "当前网络", get: currentNetwork }} />
-      <div className="label section-label">{form.type === "easyconnect" ? "附加路由" : "VPN 路由"}</div>
+      <div className="label section-label">{isSSLVPN ? "附加路由" : "VPN 路由"}</div>
       <KVRow kinds={routeKinds} items={addrs} onChange={setAddrs} />
       {offered && <>
         <div className="vpn-offered-head"><span className="label">{offered.title}</span><span className="muted small">{offered.note}</span></div>

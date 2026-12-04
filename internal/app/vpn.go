@@ -48,7 +48,7 @@ func (v VPN) name() string { n, _ := v.Proxy["name"].(string); return n }
 
 // vpnTypes are the node types the VPN page manages; besides them, an http node marked connaio-lan:
 // another Connaio on the LAN that is connected to the VPN, used through its proxy port.
-var vpnTypes = []string{"easyconnect", "wireguard", "openvpn", "tailscale"}
+var vpnTypes = []string{"easyconnect", "ruijie", "wireguard", "openvpn", "tailscale"}
 
 // isVPN says whether an override node is one of the VPN page's.
 func isVPN(p map[string]any) bool {
@@ -77,6 +77,10 @@ func (s *ProfileService) vpns(tailscale time.Duration) ([]VPN, error) {
 	if slices.ContainsFunc(active, func(v VPN) bool { return v.Proxy["type"] == "easyconnect" }) {
 		tunnels, _ = easyConnects(s.core)
 	}
+	var rjTunnels []EasyConnectTunnel
+	if slices.ContainsFunc(active, func(v VPN) bool { return v.Proxy["type"] == "ruijie" }) {
+		rjTunnels, _ = ruijies(s.core)
+	}
 	var tails []TailscaleStatus
 	if slices.ContainsFunc(active, func(v VPN) bool { return v.Proxy["type"] == "tailscale" }) {
 		tails, _ = tailscales(s.core, tailscale)
@@ -98,6 +102,14 @@ func (s *ProfileService) vpns(tailscale time.Duration) ([]VPN, error) {
 		if list[i].Proxy["type"] == "easyconnect" {
 			list[i].State = "down"
 			for _, tn := range tunnels {
+				if tn.Name == list[i].name() {
+					list[i].State, list[i].Kicked, list[i].Kicks = tn.State, tn.Kicked, tn.Kicks
+				}
+			}
+		}
+		if list[i].Proxy["type"] == "ruijie" {
+			list[i].State = "down"
+			for _, tn := range rjTunnels {
 				if tn.Name == list[i].name() {
 					list[i].State, list[i].Kicked, list[i].Kicks = tn.State, tn.Kicked, tn.Kicks
 				}
@@ -272,6 +284,11 @@ func (s *ProfileService) ReconnectVPN(name string) error {
 		defer cancel()
 		return s.core.Do(ctx, http.MethodPost, "/easyconnect/reconnect", map[string]string{"name": name}, nil)
 	}
+	if active[i].Proxy["type"] == "ruijie" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return s.core.Do(ctx, http.MethodPost, "/ruijie/reconnect", map[string]string{"name": name}, nil)
+	}
 	v := active[i]
 	if err := s.RemoveVPN(name); err != nil {
 		return err
@@ -296,15 +313,18 @@ func (s *ProfileService) LoginVPN(name, username, password, totp, hostname strin
 		return errors.New(name + " 无需登录")
 	}
 	p := maps.Clone(active[i].Proxy)
-	if p["type"] == "easyconnect" {
+	if p["type"] == "easyconnect" || p["type"] == "ruijie" {
 		if username == "" || password == "" {
+			if p["type"] == "ruijie" {
+				return errors.New("Ruijie 登录需要用户名和密码")
+			}
 			return errors.New("EasyConnect 登录需要用户名和密码")
 		}
 		p["username"], p["password"] = username, password
 		if p["port"] == nil {
 			p["port"] = 443 // the core wants it set
 		}
-		if totp != "" {
+		if p["type"] == "easyconnect" && totp != "" {
 			p["totp-secret"] = totp
 		}
 	}

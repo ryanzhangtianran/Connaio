@@ -16,17 +16,17 @@ import (
 var connaioKeys = []string{"reverse-tunnels", "capture"}
 
 // connaioRules are the rule types only Connaio's core knows.
-var connaioRules = []string{"EASYCONNECT", "PROCESS-ANCESTOR", "PROCESS-ANCESTOR-PATH"}
+var connaioRules = []string{"EASYCONNECT", "RUIJIE", "PROCESS-ANCESTOR", "PROCESS-ANCESTOR-PATH"}
 
-// connaioNames are the proxies and groups a Clash client couldn't load: EasyConnect nodes, another
+// connaioNames are the proxies and groups a Clash client couldn't load: EasyConnect/Ruijie nodes, another
 // Connaio on the LAN, subnet groups, and every group that lists one of them, in the config as
-// merged (the profile's included: a subscription can carry an EasyConnect node).
+// merged (the profile's included: a subscription can carry an EasyConnect or Ruijie node).
 func connaioNames(cfg map[string]any) map[string]bool {
 	names := map[string]bool{}
 	proxies, _ := cfg["proxies"].([]any)
 	for _, x := range proxies {
 		p, _ := x.(map[string]any)
-		if lan, _ := p["connaio-lan"].(bool); p["type"] == "easyconnect" || lan {
+		if lan, _ := p["connaio-lan"].(bool); p["type"] == "easyconnect" || p["type"] == "ruijie" || lan {
 			names[str(p["name"])] = true
 		}
 	}
@@ -66,7 +66,7 @@ func connaioItem(key string, item *yaml.Node, names map[string]bool) bool {
 			}
 			return n.Value
 		}
-		return names[v("name")] || v("type") == "easyconnect" || v("type") == "subnet" || v("connaio-lan") == "true"
+		return names[v("name")] || v("type") == "easyconnect" || v("type") == "ruijie" || v("type") == "subnet" || v("connaio-lan") == "true"
 	case item.Kind == yaml.SequenceNode: // group-members: a group's added members
 		return slices.ContainsFunc(item.Content, func(m *yaml.Node) bool { return names[m.Value] })
 	}
