@@ -53,10 +53,12 @@ function set(obj: Record<string, any>, key: string, value: unknown) {
 // get reads a dotted key, as set writes it.
 const get = (obj: Record<string, any>, key: string) => key.split(".").reduce<any>((o, k) => o?.[k], obj);
 
+const defaultTestURL = "https://www.gstatic.com/generate_204";
+
 // formOf fills the form from a proxy's fields, for editing (its type must be one of protocols).
 function formOf(p: Record<string, any>): Record<string, any> {
   const v: Record<string, any> = { name: p.name, server: p.server, port: String(p.port ?? "") };
-  for (const k of ["udp", "tfo", "ip-version", "interface-name", "dialer-proxy"]) if (p[k] !== undefined) v[k] = p[k];
+  for (const k of ["udp", "tfo", "ip-version", "interface-name", "dialer-proxy", "test-url"]) if (p[k] !== undefined) v[k] = p[k];
   for (const f of protocols[p.type]?.fields ?? []) {
     const x = get(p, f.key);
     if (x !== undefined) v[f.key] = f.kind === "number" ? String(x) : x;
@@ -93,13 +95,15 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
     }
     for (const k of ["udp", "tfo"]) if (v[k]) proxy[k] = true;
     for (const k of ["ip-version", "interface-name", "dialer-proxy"]) if (v[k]) proxy[k] = v[k];
+    const testURL = String(v["test-url"] ?? "").trim();
+    if (testURL && testURL !== defaultTestURL) proxy["test-url"] = testURL;
     return proxy;
   };
 
   // patch is what the form changed in editing: each field it manages, new value or null if cleared
   const patch = () => {
     const built = build(), p: Record<string, any> = {};
-    for (const k of ["server", "port", "udp", "tfo", "ip-version", "interface-name", "dialer-proxy", ...fields.map((f) => f.key)]) {
+    for (const k of ["server", "port", "udp", "tfo", "ip-version", "interface-name", "dialer-proxy", "test-url", ...fields.map((f) => f.key)]) {
       const a = get(editing!, k), b = get(built, k);
       if ((a || b) && String(a) !== String(b)) set(p, k, b ?? null);
     }
@@ -184,6 +188,7 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
             <div className="plist">
               {row("允许 UDP", <Switch on={!!v.udp} onChange={(on) => setV({ ...v, udp: on })} />)}
               {row("TCP Fast Open", <Switch on={!!v.tfo} onChange={(on) => setV({ ...v, tfo: on })} />)}
+              {row("测速地址", <input {...plain} placeholder={defaultTestURL} value={v["test-url"] ?? ""} onChange={(e) => setV({ ...v, "test-url": e.target.value })} />)}
             </div>
             {more && (
               <>

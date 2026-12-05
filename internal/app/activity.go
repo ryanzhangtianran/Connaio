@@ -62,7 +62,7 @@ type Latency struct {
 	Group    string `json:"group"`
 }
 
-// defaultTestURL is what latency tests fetch through a node unless 通用 测速地址 names another (testURL).
+// defaultTestURL is what latency tests fetch through a node unless the node's own test-url names another.
 const defaultTestURL = "https://www.gstatic.com/generate_204"
 
 // directURL is what the direct Internet probe fetches: reachable without a proxy from anywhere,

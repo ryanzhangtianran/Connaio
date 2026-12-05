@@ -457,6 +457,9 @@ func (s *ProfileService) AddProxy(proxy map[string]any, extra string, groups []s
 	if err := profile.MergeYAML(proxy, extra); err != nil {
 		return err
 	}
+	if err := cleanProxyTestURL(proxy, false); err != nil {
+		return err
+	}
 	return s.edit(func() error { return s.store.AddProxy(proxy, groups) })
 }
 
@@ -481,7 +484,38 @@ func (s *ProfileService) EditProxy(name string, patch map[string]any, extra stri
 	if err := profile.MergeYAML(patch, extra); err != nil {
 		return err
 	}
+	if err := cleanProxyTestURL(patch, true); err != nil {
+		return err
+	}
 	return s.edit(func() error { return s.store.EditProxy(name, patch) })
+}
+
+// cleanProxyTestURL validates and normalizes proxy["test-url"] in place. When patch is true, an
+// empty or default URL is kept as nil so applyPatch deletes any previous value; otherwise the key
+// is removed.
+func cleanProxyTestURL(proxy map[string]any, patch bool) error {
+	raw, ok := proxy["test-url"]
+	if !ok || raw == nil {
+		return nil
+	}
+	s, ok := raw.(string)
+	if !ok {
+		return errors.New("测速地址须为 http 或 https 地址")
+	}
+	u, err := cleanTestURL(s)
+	if err != nil {
+		return err
+	}
+	if u == "" {
+		if patch {
+			proxy["test-url"] = nil
+		} else {
+			delete(proxy, "test-url")
+		}
+		return nil
+	}
+	proxy["test-url"] = u
+	return nil
 }
 
 func (s *ProfileService) RemoveProxy(name string) error {

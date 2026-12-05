@@ -2,6 +2,8 @@ package app
 
 import (
 	"testing"
+
+	"github.com/ryanzhangtianran/Connaio/internal/profile"
 )
 
 func TestSettingsApplied(t *testing.T) {
@@ -57,17 +59,60 @@ func TestLeftOut(t *testing.T) {
 	}
 }
 
-// 测速地址 takes an http(s) address; the default and "" both mean the default.
-func TestSetTestURL(t *testing.T) {
-	s := &SettingsService{settings: loadSettings(t.TempDir())}
-	if err := s.SetTestURL("ftp://a.com"); err == nil {
+// Per-proxy 测速地址 takes an http(s) address; the default and "" both mean the default.
+func TestProxyTestURL(t *testing.T) {
+	if _, err := cleanTestURL("ftp://a.com"); err == nil {
 		t.Error("ftp accepted")
 	}
-	if err := s.SetTestURL(" https://cp.cloudflare.com/generate_204 "); err != nil || s.TestURL() != "https://cp.cloudflare.com/generate_204" {
-		t.Errorf("got %q, %v", s.TestURL(), err)
+	if u, err := cleanTestURL(" https://cp.cloudflare.com/generate_204 "); err != nil || u != "https://cp.cloudflare.com/generate_204" {
+		t.Errorf("got %q, %v", u, err)
 	}
-	if err := s.SetTestURL(""); err != nil || s.TestURL() != defaultTestURL {
-		t.Errorf("reset: got %q, %v", s.TestURL(), err)
+	for _, def := range []string{"", "  ", defaultTestURL} {
+		if u, err := cleanTestURL(def); err != nil || u != "" {
+			t.Errorf("cleanTestURL(%q) = %q, %v", def, u, err)
+		}
+	}
+
+	// Add mode omits default/empty; patch mode sets nil so applyPatch deletes the key.
+	addMap := map[string]any{"name": "A", "test-url": defaultTestURL}
+	if err := cleanProxyTestURL(addMap, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := addMap["test-url"]; ok {
+		t.Errorf("add mode kept default test-url: %v", addMap)
+	}
+	patchMap := map[string]any{"test-url": ""}
+	if err := cleanProxyTestURL(patchMap, true); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := patchMap["test-url"]; !ok || v != nil {
+		t.Errorf("patch mode should set nil, got %v (present=%v)", v, ok)
+	}
+
+	store, err := profile.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddProxy(map[string]any{
+		"name": "Custom", "type": "http", "server": "127.0.0.1", "port": 8080,
+		"test-url": "https://cp.cloudflare.com/generate_204",
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs := &CoreService{store: store}
+	custom := cs.proxyTestURLs()
+	if got := testURLFor("Custom", "Http", custom); got != "https://cp.cloudflare.com/generate_204" {
+		t.Errorf("custom node: got %q", got)
+	}
+	if got := testURLFor("Other", "Shadowsocks", custom); got != defaultTestURL {
+		t.Errorf("default node: got %q", got)
+	}
+	if got := testURLFor("Campus", "EasyConnect", custom); got != vpnTestURL {
+		t.Errorf("vpn node: got %q", got)
+	}
+	// Custom URL overrides even VPN default.
+	if got := testURLFor("Custom", "WireGuard", custom); got != "https://cp.cloudflare.com/generate_204" {
+		t.Errorf("custom vpn node: got %q", got)
 	}
 }
 

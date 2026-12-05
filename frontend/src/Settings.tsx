@@ -100,24 +100,15 @@ function Appearance() {
   );
 }
 
-// ProxySettings is the 代理 card: what the system proxy leaves alone, the command that points a shell
-// at the proxy port, and the address latency tests fetch.
+// ProxySettings is the 代理 card: what the system proxy leaves alone and the command that points a
+// shell at the proxy port.
 function ProxySettings({ port }: { port: number }) {
   const [bypass, setBypass] = useState<string[]>([]);
   const [editingBypass, setEditingBypass] = useState(false);
-  const [testURL, setTestURL] = useState("");
-  const [urlText, setURLText] = useState("");
-  const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     SystemProxyService.Bypass().then((b) => setBypass(b ?? []));
-    SettingsService.TestURL().then((u) => { setTestURL(u); setURLText(u); });
   }, []);
-  const saveURL = () => {
-    if (urlText.trim() === testURL) return;
-    setError("");
-    SettingsService.SetTestURL(urlText).then(() => SettingsService.TestURL()).then((u) => { setTestURL(u); setURLText(u); }, (e) => setError(errText(e)));
-  };
   // the shell's own syntax: PowerShell on Windows, sh elsewhere
   const command = platform === "windows"
     ? `$env:HTTP_PROXY="http://127.0.0.1:${port}"; $env:HTTPS_PROXY="http://127.0.0.1:${port}"; $env:ALL_PROXY="socks5://127.0.0.1:${port}"`
@@ -125,7 +116,7 @@ function ProxySettings({ port }: { port: number }) {
   return (
     <div className="card settings-card">
       <div className="section-title">代理</div>
-      <Row title="不经代理" desc={bypass.length ? `${bypass.slice(0, 3).join("、")}${bypass.length > 3 ? ` 等 ${bypass.length} 项` : ""}` : "本机与局域网地址默认直连"}>
+      <Row title="不经代理" desc={bypass.length ? `${bypass.slice(0, 3).join("、")}${bypass.length > 3 ? ` 等 ${bypass.length} 项` : ""}` : undefined}>
         <button className="btn ctl" onClick={() => setEditingBypass(true)}>编辑</button>
       </Row>
       {editingBypass && (
@@ -134,11 +125,8 @@ function ProxySettings({ port }: { port: number }) {
           <ListEditor title="" items={bypass} placeholder="如 *.corp.example、10.1.0.0/16" save={(next) => SystemProxyService.SetBypass(next).then(() => setBypass(next))} />
         </Dialog>
       )}
-      <Row title="终端代理命令" desc="使命令行程序经代理访问">
+      <Row title="终端代理命令">
         <button className="btn ctl" onClick={() => { copyText(command); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "已复制" : "复制"}</button>
-      </Row>
-      <Row title="测速地址" desc={error ? <span className="error">{error}</span> : "节点延迟测试访问的地址"}>
-        <input {...plain} className="ctl url-ctl" value={urlText} onChange={(e) => setURLText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && saveURL()} onBlur={saveURL} />
       </Row>
     </div>
   );
@@ -175,20 +163,18 @@ export function General() {
     <>
       <div className="card settings-card">
         <div className="section-title">内核</div>
-        <Row title="代理端口" desc="HTTP 与 SOCKS5 共用">
+        <Row title="代理端口">
           <input className="ctl" value={portText} onChange={(e) => setPortText(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && (validPort(portText) && portText !== String(port) ? setPort(Number(portText)) : setPortText(String(port)))}
             onBlur={() => setPortText(String(port))} />
         </Row>
         <Row title="日志级别">
-          <select className="ctl" value={logLevel} onChange={(e) => setLogLevel(e.target.value)}>
-            {["debug", "info", "warning", "error", "silent"].map((l) => <option key={l}>{l}</option>)}
-          </select>
+          <Seg options={["debug", "info", "warning", "error", "silent"].map((l) => [l, l] as const)} value={logLevel} onChange={setLogLevel} />
         </Row>
-        <Row title="重启内核" desc="重新载入当前配置">
+        <Row title="重启内核">
           <button className="btn ctl" disabled={!!busy} onClick={() => run(CoreService.Restart(), "restart")}>{busy === "restart" ? "重启中…" : "重启"}</button>
         </Row>
-        <Row title="root 权限" desc={daemon ? "已授予，内核以 root 运行" : "授予后才能开启增强模式"}>
+        <Row title="root 权限">
           {daemon
             ? <button className="btn ctl" disabled={!!busy} onClick={() => run(EnhancedService.Uninstall(), "root")}>{busy === "root" ? "移除中…" : "移除"}</button>
             : <button className="btn ctl" disabled={!!busy} onClick={() => run(EnhancedService.Grant(), "root")}>{busy === "root" ? "授予中…" : "授予"}</button>}

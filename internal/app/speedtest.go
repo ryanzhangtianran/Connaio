@@ -180,9 +180,12 @@ func (s *ToolService) NATType(proxy string) ([]string, error) {
 
 // TCPRelay times an HTTP request through proxy on an established connection (as the latency test).
 func (s *ToolService) TCPRelay(proxy string) (string, error) {
-	ms, err := s.cs.testProxy(context.Background(), proxy)
+	ms, testedURL, err := s.cs.testProxy(context.Background(), proxy)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("通过 %s 请求 %s：%d ms", proxy, s.cs.testURL(), ms), nil
+	if testedURL == "" {
+		return fmt.Sprintf("通过 %s 延迟测试：%d ms", proxy, ms), nil
+	}
+	return fmt.Sprintf("通过 %s 请求 %s：%d ms", proxy, testedURL, ms), nil
 }

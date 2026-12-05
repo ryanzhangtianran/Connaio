@@ -1,9 +1,9 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -154,6 +154,7 @@ func emit(name string, data any) {
 // CoreService owns the connaio-core child process and exposes its API to the frontend.
 type CoreService struct {
 	core      *core.Core
+	store     *profile.Store // for per-proxy metadata such as test-url
 	monitor   connectionMonitor
 	settings  *settingsFile // the 服务状态 card's sites
 	onReady   func() error  // pushes the GUI's config once a core answers
@@ -398,39 +399,92 @@ func (s *CoreService) ProxyNames() ([]string, error) {
 // TestProxy measures one proxy and returns its delay in ms, 0 when it fails: the page tests every
 // node, and an error from a bound call is listed as an event (MarshalError).
 func (s *CoreService) TestProxy(name string) (int, error) {
-	d, _ := s.testProxy(context.Background(), name)
+	d, _, _ := s.testProxy(context.Background(), name)
 	return d, nil
 }
 
-func (s *CoreService) testProxy(ctx context.Context, name string) (int, error) {
+func (s *CoreService) testProxy(ctx context.Context, name string) (int, string, error) {
 	var p struct {
 		Type string `json:"type"`
+		Now  string `json:"now"`
 	}
 	_ = s.core.Do(ctx, http.MethodGet, "/proxies/"+url.PathEscape(name), nil, &p)
-	if p.Type == "Tailscale" {
-		return measureTailscale(s.core, name)
+	target, targetType := name, p.Type
+	if p.Now != "" { // a group (e.g. from ProxyDiagnose): follow to its current exit node
+		target = s.exitOf(name)
+		var leaf struct {
+			Type string `json:"type"`
+		}
+		if s.core.Do(ctx, http.MethodGet, "/proxies/"+url.PathEscape(target), nil, &leaf) == nil {
+			targetType = leaf.Type
+		}
 	}
-	return s.delay(ctx, name, s.testURLFor(p.Type))
+	if targetType == "Tailscale" {
+		d, err := measureTailscale(s.core, target)
+		return d, "", err
+	}
+	u := testURLFor(target, targetType, s.proxyTestURLs())
+	d, err := s.delay(ctx, name, u)
+	return d, u, err
 }
 
-// testURL is what latency tests fetch through a node: 通用 测速地址, else defaultTestURL.
-func (s *CoreService) testURL() string { return cmp.Or(s.settings.Get().TestURL, defaultTestURL) }
+// cleanTestURL checks a node's custom test-url: "" or defaultTestURL means the default; anything
+// else must be an http or https URL with a host.
+func cleanTestURL(u string) (string, error) {
+	if u = strings.TrimSpace(u); u == "" || u == defaultTestURL {
+		return "", nil
+	}
+	p, err := url.Parse(u)
+	if err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
+		return "", errors.New("测速地址须为 http 或 https 地址")
+	}
+	return u, nil
+}
 
-// vpnTestURL is what a VPN node is measured against in place of testURL: behind a campus gateway
-// in mainland China gstatic never answers, while a mainland 204 page answers on either side.
+// proxyTestURLs reads each proxy's custom test-url from the merged config (cached by mtime).
+func (s *CoreService) proxyTestURLs() map[string]string {
+	if s.store == nil {
+		return nil
+	}
+	v, err := s.store.Value(false, []string{"proxies"})
+	if err != nil {
+		return nil
+	}
+	list, _ := v.([]any)
+	urls := map[string]string{}
+	for _, x := range list {
+		m, _ := x.(map[string]any)
+		name, _ := m["name"].(string)
+		raw, _ := m["test-url"].(string)
+		if name == "" || raw == "" {
+			continue
+		}
+		if u, err := cleanTestURL(raw); err == nil && u != "" {
+			urls[name] = u
+		}
+	}
+	return urls
+}
+
+// vpnTestURL is what a VPN node is measured against unless it sets its own test-url: behind a
+// campus gateway in mainland China gstatic never answers, while a mainland 204 page answers on either side.
 const vpnTestURL = "http://connect.rom.miui.com/generate_204"
 
-// vpnNode says whether a node of the core's type is a VPN, measured against vpnTestURL.
+// vpnNode says whether a node of the core's type is a VPN, measured against vpnTestURL by default.
 func vpnNode(coreType string) bool {
 	return slices.Contains([]string{"EasyConnect", "Ruijie", "WireGuard", "OpenVPN", "Tailscale"}, coreType)
 }
 
-// testURLFor picks the test URL for a node of the core's type.
-func (s *CoreService) testURLFor(coreType string) string {
+// testURLFor picks the test URL for a node: its own custom test-url, else vpnTestURL for VPN nodes,
+// else defaultTestURL.
+func testURLFor(name, coreType string, custom map[string]string) string {
+	if u := custom[name]; u != "" {
+		return u
+	}
 	if vpnNode(coreType) {
 		return vpnTestURL
 	}
-	return s.testURL()
+	return defaultTestURL
 }
 
 func (s *CoreService) delay(ctx context.Context, name, u string) (int, error) {
@@ -447,45 +501,102 @@ func (s *CoreService) Select(group, proxy string) error {
 }
 
 // TestGroup measures every member of group and returns name -> delay in ms (missing = failed).
-// VPN members are measured again on their own against vpnTestURL. The members that fail are
-// measured again, twice, 3s apart: just after the app starts, while the core rebuilds the TUN
-// under the config it was just given, every test can fail at once, and the page's tiles would stay
-// blank until clicked.
+// Members with a custom test-url and VPN members are measured against their own URL. The members
+// that fail are measured again, twice, 3s apart: just after the app starts, while the core rebuilds
+// the TUN under the config it was just given, every test can fail at once, and the page's tiles
+// would stay blank until clicked.
 func (s *CoreService) TestGroup(group string) (map[string]int, error) {
-	q := url.Values{"url": {s.testURL()}, "timeout": {"5000"}}
-	delays := map[string]int{}
 	ctx := context.Background()
-	if err := s.core.Do(ctx, http.MethodGet, "/group/"+url.PathEscape(group)+"/delay?"+q.Encode(), nil, &delays); err != nil {
-		return delays, err
-	}
 	var resp struct {
 		Proxies map[string]struct {
 			Type string   `json:"type"`
+			Now  string   `json:"now"`
 			All  []string `json:"all"`
 		} `json:"proxies"`
 	}
-	if s.core.Do(ctx, http.MethodGet, "/proxies", nil, &resp) != nil {
-		return delays, nil
+	if err := s.core.Do(ctx, http.MethodGet, "/proxies", nil, &resp); err != nil {
+		return map[string]int{}, err
 	}
-	all := resp.Proxies[group].All
-	for _, m := range all {
-		if vpnNode(resp.Proxies[m].Type) {
-			delete(delays, m)
-			d, err := 0, error(nil)
-			if resp.Proxies[m].Type == "Tailscale" {
-				d, err = measureTailscale(s.core, m)
-			} else {
-				d, err = s.delay(ctx, m, vpnTestURL)
+	g, ok := resp.Proxies[group]
+	if !ok || len(g.All) == 0 {
+		q := url.Values{"url": {defaultTestURL}, "timeout": {"5000"}}
+		delays := map[string]int{}
+		return delays, s.core.Do(ctx, http.MethodGet, "/group/"+url.PathEscape(group)+"/delay?"+q.Encode(), nil, &delays)
+	}
+
+	custom := s.proxyTestURLs()
+	leafOf := func(name string) (string, string) {
+		cur := name
+		for range 10 {
+			p := resp.Proxies[cur]
+			if len(p.All) == 0 || p.Now == "" {
+				return cur, p.Type
 			}
-			if err == nil && d > 0 {
-				delays[m] = d
-			}
+			cur = p.Now
+		}
+		return cur, resp.Proxies[cur].Type
+	}
+	isSpecial := func(m string) bool {
+		leaf, t := leafOf(m)
+		return custom[leaf] != "" || vpnNode(t)
+	}
+
+	testMembers := func(members []string) map[string]int {
+		out := map[string]int{}
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for _, m := range members {
+			wg.Go(func() {
+				leaf, t := leafOf(m)
+				var d int
+				var err error
+				if t == "Tailscale" {
+					d, err = measureTailscale(s.core, leaf)
+				} else {
+					d, err = s.delay(ctx, m, testURLFor(leaf, t, custom))
+				}
+				if err == nil && d > 0 {
+					mu.Lock()
+					out[m] = d
+					mu.Unlock()
+				}
+			})
+		}
+		wg.Wait()
+		return out
+	}
+
+	var testable, specials []string
+	for _, m := range g.All {
+		if m == "REJECT" || m == "REJECT-DROP" || m == profile.TunnelDirect {
+			continue
+		}
+		testable = append(testable, m)
+		if isSpecial(m) {
+			specials = append(specials, m)
 		}
 	}
+
+	delays := map[string]int{}
+	if g.Type == "Selector" && len(specials) > 0 {
+		// Test every member in parallel against its own URL so custom-URL / VPN nodes are never
+		// probed against defaultTestURL first.
+		delays = testMembers(testable)
+	} else {
+		q := url.Values{"url": {defaultTestURL}, "timeout": {"5000"}}
+		_ = s.core.Do(ctx, http.MethodGet, "/group/"+url.PathEscape(group)+"/delay?"+q.Encode(), nil, &delays)
+		if len(specials) > 0 {
+			for _, m := range specials {
+				delete(delays, m)
+			}
+			maps.Copy(delays, testMembers(specials))
+		}
+	}
+
 	for range 2 {
 		var failed []string
-		for _, m := range all {
-			if _, ok := delays[m]; !ok && m != "REJECT" && m != "REJECT-DROP" {
+		for _, m := range testable {
+			if _, ok := delays[m]; !ok {
 				failed = append(failed, m)
 			}
 		}
@@ -493,17 +604,7 @@ func (s *CoreService) TestGroup(group string) (map[string]int, error) {
 			break
 		}
 		time.Sleep(3 * time.Second)
-		again := map[string]int{} // one parallel round for the lot, not one 5s call per member
-		_ = s.core.Do(ctx, http.MethodGet, "/group/"+url.PathEscape(group)+"/delay?"+q.Encode(), nil, &again)
-		for _, m := range failed {
-			d := again[m]
-			if vpnNode(resp.Proxies[m].Type) {
-				d, _ = s.testProxy(ctx, m)
-			}
-			if d > 0 {
-				delays[m] = d
-			}
-		}
+		maps.Copy(delays, testMembers(failed))
 	}
 	return delays, nil
 }

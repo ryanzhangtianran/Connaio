@@ -143,13 +143,17 @@ func (s *ToolService) diagProxies(ctx context.Context) DiagSection {
 			continue
 		}
 		seen[g.Now] = true
-		delay, err := s.cs.testProxy(ctx, g.Now)
+		delay, testedURL, err := s.cs.testProxy(ctx, g.Now)
 		if err != nil {
 			sec.Lines = append(sec.Lines, fmt.Sprintf("通过 %s 连接失败", g.Now))
 			sec.OK = false
 			continue
 		}
-		sec.Lines = append(sec.Lines, fmt.Sprintf("通过 %s 连接到 %s：%d ms", g.Now, s.cs.testURL(), delay))
+		if testedURL == "" {
+			sec.Lines = append(sec.Lines, fmt.Sprintf("通过 %s 延迟测试：%d ms", g.Now, delay))
+		} else {
+			sec.Lines = append(sec.Lines, fmt.Sprintf("通过 %s 连接到 %s：%d ms", g.Now, testedURL, delay))
+		}
 	}
 	if len(sec.Lines) == 0 {
 		sec.Lines = []string{"没有在用的代理"}
