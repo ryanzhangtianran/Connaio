@@ -491,8 +491,8 @@ func (s *ProfileService) EditProxy(name string, patch map[string]any, extra stri
 }
 
 // cleanProxyTestURL validates and normalizes proxy["test-url"] in place. When patch is true, an
-// empty or default URL is kept as nil so applyPatch deletes any previous value; otherwise the key
-// is removed.
+// empty URL is kept as nil so applyPatch deletes any previous value; otherwise the key is removed.
+// For non-VPN nodes on add, defaultTestURL is omitted since it is already their default.
 func cleanProxyTestURL(proxy map[string]any, patch bool) error {
 	raw, ok := proxy["test-url"]
 	if !ok || raw == nil {
@@ -506,7 +506,7 @@ func cleanProxyTestURL(proxy map[string]any, patch bool) error {
 	if err != nil {
 		return err
 	}
-	if u == "" {
+	if u == "" || (!patch && !isVPN(proxy) && u == defaultTestURL) {
 		if patch {
 			proxy["test-url"] = nil
 		} else {

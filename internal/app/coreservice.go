@@ -323,6 +323,7 @@ func (s *CoreService) Groups() ([]Group, error) {
 	if err := s.core.Do(context.Background(), http.MethodGet, "/proxies", nil, &resp); err != nil {
 		return nil, err
 	}
+	custom := s.proxyTestURLs()
 	toGroup := func(name string) (Group, bool) {
 		p, ok := resp.Proxies[name]
 		if !ok || len(p.All) == 0 {
@@ -338,7 +339,7 @@ func (s *CoreService) Groups() ([]Group, error) {
 			if n := len(m.History); n > 0 {
 				delay = m.History[n-1].Delay
 			}
-			if v, ok := tailscaleLatency.Load(member); ok && m.Type == "Tailscale" { // measured by ping, not the core's URL test
+			if v, ok := tailscaleLatency.Load(member); ok && m.Type == "Tailscale" && custom[member] == "" { // measured by ping unless a custom test-url is set
 				delay = v.(int)
 			}
 			g.All = append(g.All, Proxy{Name: member, Type: m.Type, Delay: delay})
@@ -419,19 +420,20 @@ func (s *CoreService) testProxy(ctx context.Context, name string) (int, string, 
 			targetType = leaf.Type
 		}
 	}
-	if targetType == "Tailscale" {
+	custom := s.proxyTestURLs()
+	if targetType == "Tailscale" && custom[target] == "" {
 		d, err := measureTailscale(s.core, target)
 		return d, "", err
 	}
-	u := testURLFor(target, targetType, s.proxyTestURLs())
+	u := testURLFor(target, targetType, custom)
 	d, err := s.delay(ctx, name, u)
 	return d, u, err
 }
 
-// cleanTestURL checks a node's custom test-url: "" or defaultTestURL means the default; anything
-// else must be an http or https URL with a host.
+// cleanTestURL checks a node's custom test-url: "" means the node's default; anything else must be
+// an http or https URL with a host.
 func cleanTestURL(u string) (string, error) {
-	if u = strings.TrimSpace(u); u == "" || u == defaultTestURL {
+	if u = strings.TrimSpace(u); u == "" {
 		return "", nil
 	}
 	p, err := url.Parse(u)
@@ -550,7 +552,7 @@ func (s *CoreService) TestGroup(group string) (map[string]int, error) {
 				leaf, t := leafOf(m)
 				var d int
 				var err error
-				if t == "Tailscale" {
+				if t == "Tailscale" && custom[leaf] == "" {
 					d, err = measureTailscale(s.core, leaf)
 				} else {
 					d, err = s.delay(ctx, m, testURLFor(leaf, t, custom))

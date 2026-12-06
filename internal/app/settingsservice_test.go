@@ -59,7 +59,7 @@ func TestLeftOut(t *testing.T) {
 	}
 }
 
-// Per-proxy 测速地址 takes an http(s) address; the default and "" both mean the default.
+// Per-proxy 测速地址 takes an http(s) address; "" means the node's default.
 func TestProxyTestURL(t *testing.T) {
 	if _, err := cleanTestURL("ftp://a.com"); err == nil {
 		t.Error("ftp accepted")
@@ -67,19 +67,26 @@ func TestProxyTestURL(t *testing.T) {
 	if u, err := cleanTestURL(" https://cp.cloudflare.com/generate_204 "); err != nil || u != "https://cp.cloudflare.com/generate_204" {
 		t.Errorf("got %q, %v", u, err)
 	}
-	for _, def := range []string{"", "  ", defaultTestURL} {
-		if u, err := cleanTestURL(def); err != nil || u != "" {
-			t.Errorf("cleanTestURL(%q) = %q, %v", def, u, err)
+	for _, blank := range []string{"", "  "} {
+		if u, err := cleanTestURL(blank); err != nil || u != "" {
+			t.Errorf("cleanTestURL(%q) = %q, %v", blank, u, err)
 		}
 	}
 
-	// Add mode omits default/empty; patch mode sets nil so applyPatch deletes the key.
-	addMap := map[string]any{"name": "A", "test-url": defaultTestURL}
+	// Add mode omits defaultTestURL on regular proxies, but keeps it on VPN proxies (e.g. Tailscale exit node).
+	addMap := map[string]any{"name": "A", "type": "http", "test-url": defaultTestURL}
 	if err := cleanProxyTestURL(addMap, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := addMap["test-url"]; ok {
-		t.Errorf("add mode kept default test-url: %v", addMap)
+		t.Errorf("add mode kept default test-url on regular proxy: %v", addMap)
+	}
+	vpnAddMap := map[string]any{"name": "TS", "type": "tailscale", "test-url": defaultTestURL}
+	if err := cleanProxyTestURL(vpnAddMap, false); err != nil {
+		t.Fatal(err)
+	}
+	if vpnAddMap["test-url"] != defaultTestURL {
+		t.Errorf("add mode dropped explicit gstatic test-url on tailscale: %v", vpnAddMap)
 	}
 	patchMap := map[string]any{"test-url": ""}
 	if err := cleanProxyTestURL(patchMap, true); err != nil {
@@ -99,6 +106,12 @@ func TestProxyTestURL(t *testing.T) {
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.AddProxy(map[string]any{
+		"name": "TS", "type": "tailscale",
+		"test-url": defaultTestURL,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
 	cs := &CoreService{store: store}
 	custom := cs.proxyTestURLs()
 	if got := testURLFor("Custom", "Http", custom); got != "https://cp.cloudflare.com/generate_204" {
@@ -110,9 +123,9 @@ func TestProxyTestURL(t *testing.T) {
 	if got := testURLFor("Campus", "EasyConnect", custom); got != vpnTestURL {
 		t.Errorf("vpn node: got %q", got)
 	}
-	// Custom URL overrides even VPN default.
-	if got := testURLFor("Custom", "WireGuard", custom); got != "https://cp.cloudflare.com/generate_204" {
-		t.Errorf("custom vpn node: got %q", got)
+	// Explicit gstatic test-url on a Tailscale node overrides its default ping / vpnTestURL.
+	if got := testURLFor("TS", "Tailscale", custom); got != defaultTestURL {
+		t.Errorf("custom tailscale node: got %q", got)
 	}
 }
 

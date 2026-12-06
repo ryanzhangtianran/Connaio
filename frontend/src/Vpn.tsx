@@ -249,6 +249,7 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
         auto = ["100.64.0.0/10"]; // the tailnet's own addresses
         break;
     }
+    str("test-url");
     const policy = conds.length ? `${name} 路由` : name;
     const rules: string[] = [];
     const routes = addrs.length ? addrs : auto.filter((a) => a !== "0.0.0.0/0" && a !== "::/0").map((a) => ({ t: "IP-CIDR", v: a }));

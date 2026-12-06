@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CoreService, ProfileService, ToolService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import type { Group, Proxy, Status } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
-import ProxyDialog, { protocols } from "./ProxyDialog";
+import ProxyDialog from "./ProxyDialog";
 import ProxyDiagnose from "./ProxyDiagnose";
 import GroupDialog from "./GroupDialog";
 import { on, useClickAway, useConfirm } from "./hooks";
@@ -176,8 +176,7 @@ export default function Proxies({ status }: { status: Status }) {
 
       {menu && (
         <div className="menu" style={{ position: "fixed", left: menu.x, top: menu.y }}>
-          {menu.kind === "proxy" && <button onClick={() => ProfileService.Proxy(menu.target)
-            .then((p) => (protocols[p?.type] ? setEditing(p) : CoreService.Notify("warning", `${p?.type} 类型的代理暂不支持表单编辑，可在「配置」中直接编辑 YAML`)))}>编辑</button>}
+          {menu.kind === "proxy" && <button onClick={() => ProfileService.Proxy(menu.target).then(setEditing)}>编辑</button>}
           {menu.kind === "group" && <button onClick={() => editGroup(menu.target)}>编辑</button>}
           <button onClick={() => testOne(menu.name)}>测试延迟</button>
           <button disabled={!!measuring} onClick={() => speed(menu.name)}>测试带宽</button>

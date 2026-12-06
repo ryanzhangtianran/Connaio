@@ -28,7 +28,7 @@ const transport: Field[] = [
 ];
 const ssCiphers = ["aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305", "none"];
 
-export const protocols: Record<string, { label: string; fields: Field[] }> = {
+export const protocols: Record<string, { label: string; fields: Field[]; noServer?: boolean; editOnly?: boolean }> = {
   http: { label: "HTTP", fields: [{ key: "username", label: "用户名" }, { key: "password", label: "密码", kind: "password" }, { key: "tls", label: "TLS", kind: "bool" }, ...tlsFields] },
   socks5: { label: "SOCKS5", fields: [{ key: "username", label: "用户名" }, { key: "password", label: "密码", kind: "password" }, { key: "tls", label: "TLS", kind: "bool" }, { key: "skip-cert-verify", label: "跳过证书验证", kind: "bool" }] },
   ss: { label: "Shadowsocks", fields: [{ key: "cipher", label: "加密方式", kind: "select", options: ssCiphers, def: "aes-128-gcm" }, { key: "password", label: "密码", kind: "password" }] },
@@ -40,6 +40,22 @@ export const protocols: Record<string, { label: string; fields: Field[] }> = {
   anytls: { label: "AnyTLS", fields: [{ key: "password", label: "密码", kind: "password" }, ...tlsFields] },
   ssh: { label: "SSH", fields: [{ key: "username", label: "用户名" }, { key: "password", label: "密码", kind: "password" }, { key: "private-key", label: "私钥（内容）", placeholder: "-----BEGIN OPENSSH PRIVATE KEY-----…" }] },
   wireguard: { label: "WireGuard", fields: [{ key: "private-key", label: "私钥" }, { key: "public-key", label: "对端公钥" }, { key: "ip", label: "IPv4 地址", placeholder: "10.0.0.2" }, { key: "ipv6", label: "IPv6 地址" }, { key: "mtu", label: "MTU", kind: "number" }] },
+  tailscale: {
+    label: "Tailscale",
+    noServer: true,
+    fields: [
+      { key: "auth-key", label: "Auth Key", kind: "password", placeholder: "留空则通过链接登录" },
+      { key: "hostname", label: "主机名", placeholder: "默认本机名" },
+      { key: "control-url", label: "控制服务器", placeholder: "Headscale 地址" },
+      { key: "exit-node", label: "出口节点", placeholder: "节点名或 IP" },
+      { key: "accept-routes", label: "接受子网路由", kind: "bool" },
+      { key: "exit-node-allow-lan-access", label: "允许访问局域网", kind: "bool" },
+      { key: "ephemeral", label: "临时节点", kind: "bool" },
+    ],
+  },
+  easyconnect: { label: "EasyConnect", fields: [{ key: "username", label: "用户名" }, { key: "password", label: "密码", kind: "password" }, { key: "totp-secret", label: "动态口令密钥", kind: "password" }] },
+  ruijie: { label: "Ruijie", fields: [{ key: "username", label: "用户名" }, { key: "password", label: "密码", kind: "password" }, { key: "realm", label: "认证域" }] },
+  openvpn: { label: "OpenVPN", noServer: true, editOnly: true, fields: [{ key: "username", label: "用户名" }, { key: "password", label: "密码", kind: "password" }] },
 };
 
 // set writes value at a dotted key, creating nested maps.
@@ -54,6 +70,8 @@ function set(obj: Record<string, any>, key: string, value: unknown) {
 const get = (obj: Record<string, any>, key: string) => key.split(".").reduce<any>((o, k) => o?.[k], obj);
 
 const defaultTestURL = "https://www.gstatic.com/generate_204";
+const vpnTestURL = "http://connect.rom.miui.com/generate_204";
+const vpnTypes = new Set(["easyconnect", "ruijie", "wireguard", "openvpn", "tailscale"]);
 
 // formOf fills the form from a proxy's fields, for editing (its type must be one of protocols).
 function formOf(p: Record<string, any>): Record<string, any> {
@@ -81,29 +99,37 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
   const dirty = useDirty([v, type, extra, join]);
   useEffect(() => { CoreService.ProxyNames().then((n) => setNames((n ?? []).filter((x) => x !== "DIRECT"))); }, []); // DIRECT is 不使用
 
-  const fields = protocols[type].fields;
+  const proto = protocols[type];
+  const fields = proto?.fields ?? [];
+  const hasServer = editing ? (proto ? !proto.noServer || editing.server !== undefined || editing.port !== undefined : editing.server !== undefined || editing.port !== undefined) : !proto?.noServer;
+  const testURLPlaceholder = type === "tailscale" ? "默认 Tailscale Ping" : vpnTypes.has(type) ? vpnTestURL : defaultTestURL;
   const val = (f: Field) => v[f.key] ?? f.def ?? (f.kind === "bool" ? false : "");
   const shown = (f: Field) => !f.when || f.when[1].includes(String(v[f.when[0]] ?? fields.find((x) => x.key === f.when![0])?.def ?? ""));
 
   const build = () => {
-    const proxy: Record<string, any> = { name: v.name, type, server: v.server, port: Number(v.port) };
+    const proxy: Record<string, any> = { name: v.name, type };
+    if (hasServer) {
+      proxy.server = v.server;
+      proxy.port = Number(v.port);
+    }
     for (const f of fields) {
       if (!shown(f)) continue;
       const x = val(f);
-      if (x === "" || (f.key === "network" && x === "tcp")) continue;
+      if (x === "" || (x === false && !editing) || (f.key === "network" && x === "tcp")) continue;
       set(proxy, f.key, f.kind === "number" ? Number(x) : x);
     }
     for (const k of ["udp", "tfo"]) if (v[k]) proxy[k] = true;
     for (const k of ["ip-version", "interface-name", "dialer-proxy"]) if (v[k]) proxy[k] = v[k];
     const testURL = String(v["test-url"] ?? "").trim();
-    if (testURL && testURL !== defaultTestURL) proxy["test-url"] = testURL;
+    if (testURL && (vpnTypes.has(type) || testURL !== defaultTestURL)) proxy["test-url"] = testURL;
     return proxy;
   };
 
   // patch is what the form changed in editing: each field it manages, new value or null if cleared
   const patch = () => {
     const built = build(), p: Record<string, any> = {};
-    for (const k of ["server", "port", "udp", "tfo", "ip-version", "interface-name", "dialer-proxy", "test-url", ...fields.map((f) => f.key)]) {
+    const keys = [...(hasServer ? ["server", "port"] : []), "udp", "tfo", "ip-version", "interface-name", "dialer-proxy", "test-url", ...fields.map((f) => f.key)];
+    for (const k of keys) {
       const a = get(editing!, k), b = get(built, k);
       if ((a || b) && String(a) !== String(b)) set(p, k, b ?? null);
     }
@@ -128,7 +154,7 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
     <div key={key ?? label} className="form-row"><span>{label}</span>{control}</div>
   );
   const duplicate = !editing && names.includes(v.name);
-  const ready = !!(v.name && v.server) && validPort(v.port ?? "") && !duplicate;
+  const ready = !!v.name && (!hasServer || (!!v.server && validPort(v.port ?? ""))) && !duplicate;
 
   return (
     <Dialog title={editing ? `编辑 ${editing.name}` : "添加代理"} className="wide" bodyClass="two-col" locked={dirty || busy} onClose={onClose} foot={<>
@@ -142,20 +168,31 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
             <div className="group-title">基本信息</div>
             <div className="plist">
               {row("名称", <input autoFocus placeholder={duplicate ? "已有同名代理" : "必填"} disabled={!!editing} value={v.name ?? ""} onChange={(e) => setV({ ...v, name: e.target.value })} style={duplicate ? { borderColor: "var(--bad)" } : undefined} />)}
-              {row("协议", <select value={type} disabled={!!editing} onChange={(e) => setType(e.target.value)}>{Object.entries(protocols).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}</select>)}
+              {row("协议", <select value={type} disabled={!!editing} onChange={(e) => setType(e.target.value)}>
+                {!proto && <option value={type}>{type}</option>}
+                {Object.entries(protocols).filter(([, p]) => editing || !p.editOnly).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}
+              </select>)}
             </div>
-            <div className="group-title">服务器信息</div>
-            <div className="plist">
-              {row("服务器地址", (
-                <div className="inline">
-                  <input placeholder="地址" value={v.server ?? ""} onChange={(e) => setV({ ...v, server: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
-                  <span className="muted">:</span>
-                  <input placeholder="端口" value={v.port ?? ""} onChange={(e) => setV({ ...v, port: e.target.value })} style={{ width: 72 }} />
+            {hasServer && (
+              <>
+                <div className="group-title">服务器信息</div>
+                <div className="plist">
+                  {row("服务器地址", (
+                    <div className="inline">
+                      <input placeholder="地址" value={v.server ?? ""} onChange={(e) => setV({ ...v, server: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
+                      <span className="muted">:</span>
+                      <input placeholder="端口" value={v.port ?? ""} onChange={(e) => setV({ ...v, port: e.target.value })} style={{ width: 72 }} />
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-            <div className="group-title">{protocols[type].label}</div>
-            <div className="plist">{fields.filter(shown).map((f) => row(f.label, input(f), f.key))}</div>
+              </>
+            )}
+            {fields.length > 0 && (
+              <>
+                <div className="group-title">{proto?.label ?? type}</div>
+                <div className="plist">{fields.filter(shown).map((f) => row(f.label, input(f), f.key))}</div>
+              </>
+            )}
             <div className="group-title">代理链</div>
             <div className="plist">
               {row("跳板代理", (
@@ -188,7 +225,7 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
             <div className="plist">
               {row("允许 UDP", <Switch on={!!v.udp} onChange={(on) => setV({ ...v, udp: on })} />)}
               {row("TCP Fast Open", <Switch on={!!v.tfo} onChange={(on) => setV({ ...v, tfo: on })} />)}
-              {row("测速地址", <input {...plain} placeholder={defaultTestURL} value={v["test-url"] ?? ""} onChange={(e) => setV({ ...v, "test-url": e.target.value })} />)}
+              {row("测速地址", <input {...plain} placeholder={testURLPlaceholder} value={v["test-url"] ?? ""} onChange={(e) => setV({ ...v, "test-url": e.target.value })} />)}
             </div>
             {more && (
               <>
