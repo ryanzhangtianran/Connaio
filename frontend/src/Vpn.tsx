@@ -439,9 +439,9 @@ export default function Vpn({ status }: { status: Status }) {
 
   return (
     <div className="fill-page vpn-page">
-      <section className="card pane-card vpn-list">
-        <div className="pane-card-head"><span className="tile-title groups">VPN</span></div>
-        <div className="pane-card-body">
+      <div className="tile-head"><span className="tile-title groups">VPN</span></div>
+      <div className="plist tile-card vpn-list">
+        <div className="tile-scroll">
           <div className="tiles">
             {vpns.map((v) => {
               const name = String(v.proxy?.name ?? "");
@@ -457,25 +457,25 @@ export default function Vpn({ status }: { status: Status }) {
             <AddTile label="添加 VPN" empty={vpns.length === 0} onClick={() => setEditing("new")} />
           </div>
         </div>
-      </section>
+      </div>
       {editing && <VpnEditor key={String(current?.proxy?.name ?? "new")} status={status} initial={current} live={vpns.find((v) => v.proxy?.name === current?.proxy?.name) ?? null}
         tunnel={tunnels.find((t) => t.name === current?.proxy?.name) ?? null} onDone={() => { setEditing(null); load(); }}
         onConnected={(name) => setAwaiting({ name, until: Date.now() + 60_000 })} />}
 
-      {vpns.some((v) => v.active) && (
-        <section className="card pane-card vpn-test">
-          <div className="pane-card-head"><span className="label">测试</span></div>
+      {vpns.some((v) => v.active) && <>
+        <div className="group-title">测试</div>
+        <div className="plist tile-card vpn-test">
           <div className="form vpn-test-form">
             <input className="grow" placeholder="目标，如 10.1.2.3:22" value={target} onChange={(e) => setTarget(e.target.value)} onKeyDown={(e) => e.key === "Enter" && target && !testing && test()} />
             <button className="btn primary" disabled={testing || !target.trim() || !status.running} onClick={test}>{testing ? "测试中…" : "测试"}</button>
           </div>
           {result.length > 0 && (
-            <div className="pane-card-body vpn-test-results">
+            <div className="tile-scroll vpn-test-results">
               {result.map((l, i) => <div key={i} className={`detail-row ${/失败|超时|拒绝|应答|连不上/.test(l) ? "error" : ""}`}>{l}</div>)}
             </div>
           )}
-        </section>
-      )}
+        </div>
+      </>}
     </div>
   );
 }

@@ -49,7 +49,8 @@ export default function Devices({ status }: { status: Status }) {
 
   return (
     <div className="fill-page devices-page">
-      <section className="card pane-card devices-lan">
+      <div className="group-title">局域网访问</div>
+      <div className="plist devices-lan">
         <div className="plist-row static">
           <div className="plist-main">
             <div className="plist-name">允许局域网设备连接</div>
@@ -59,14 +60,16 @@ export default function Devices({ status }: { status: Status }) {
           </div>
           <Switch on={!!lan?.allowLan} disabled={!status.running} onChange={(on) => { if (lan) setLan({ ...lan, allowLan: on }); DeviceService.SetAllowLan(on).finally(load); }} />
         </div>
-      </section>
+      </div>
 
-      <section className="card pane-card devices-list">
-        <div className="pane-card-head"><span className="tile-title groups">局域网设备</span></div>
-        <div className="pane-card-body">
-          {devices.length === 0 ? (
-            <div className="pane-empty muted">{lan?.allowLan ? "还没有设备连接" : "未开启局域网访问"}</div>
-          ) : (
+      <div className="group-title">局域网设备</div>
+      <div className="plist tile-card devices-list">
+        {devices.length === 0 ? (
+          <div className="plist-row static">
+            <div className="plist-main muted">{lan?.allowLan ? "还没有设备连接" : "未开启局域网访问"}</div>
+          </div>
+        ) : (
+          <div className="tile-scroll">
             <div className="tiles">
               {devices.map((d) => (
                 <div key={d.ip} className="tile-wrap">
@@ -79,9 +82,9 @@ export default function Devices({ status }: { status: Status }) {
                 </div>
               ))}
             </div>
-          )}
-        </div>
-      </section>
+          </div>
+        )}
+      </div>
 
       {open && openDevice && (
         <PolicyMenu device={openDevice} policies={policies} style={open.style} onDone={() => { setOpen(null); load(); }} />

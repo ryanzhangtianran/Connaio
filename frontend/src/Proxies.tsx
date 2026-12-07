@@ -6,13 +6,8 @@ import ProxyDiagnose from "./ProxyDiagnose";
 import GroupDialog from "./GroupDialog";
 import { anchorPos, on, useClickAway, useConfirm } from "./hooks";
 import { errText } from "./format";
-import { AddTile, Seg } from "./Settings";
+import { AddTile } from "./Settings";
 
-const modes = [
-  { key: "direct", label: "直接连接" },
-  { key: "global", label: "全局代理" },
-  { key: "rule", label: "规则判定" },
-];
 const builtin = new Set(["Direct", "Reject", "RejectDrop", "Compatible", "Pass", "Dns"]);
 let lastTested = 0; // when the page last probed every node on open; not again within 5 minutes
 
@@ -83,7 +78,6 @@ export default function Proxies({ status }: { status: Status }) {
   const shownGroups = groups.filter((g) => g.name !== "GLOBAL");
   const global = groups.find((g) => g.name === "GLOBAL");
 
-  const choose = (m: string) => CoreService.SetMode(m);
   const select = (group: string, name: string) => CoreService.Select(group, name).then(load);
   const testAll = () => {
     setTesting(true);
@@ -118,16 +112,14 @@ export default function Proxies({ status }: { status: Status }) {
 
   return (
     <div className="fill-page proxies-page">
-      <Seg className="big-seg" options={modes.map((m) => [m.key, m.label] as const)} value={mode} onChange={choose} disabled={!status.running} />
-
-      <section className="card pane-card proxies-nodes">
-        <div className="pane-card-head">
-          <span className="tile-title proxies">代理</span>
-          <span className="grow" />
-          <button className={`btn small-btn ${hideDead ? "on" : ""}`} onClick={() => setHideDead(!hideDead)}>{hideDead ? "显示超时" : "隐藏超时"}</button>
-          <button className="btn small-btn" disabled={testing || !status.running} onClick={testAll}>{testing ? "测试中…" : "测试全部"}</button>
-        </div>
-        <div className="pane-card-body">
+      <div className="tile-head">
+        <span className="tile-title proxies">代理</span>
+        <span className="grow" />
+        <button className={`btn small-btn ${hideDead ? "on" : ""}`} onClick={() => setHideDead(!hideDead)}>{hideDead ? "显示超时" : "隐藏超时"}</button>
+        <button className="btn small-btn" disabled={testing || !status.running} onClick={testAll}>{testing ? "测试中…" : "测试全部"}</button>
+      </div>
+      <div className="plist tile-card proxies-nodes">
+        <div className="tile-scroll">
           <div className="tiles">
             {shownNodes.map((p) => {
               const selected = mode === "global" && global?.now === p.name;
@@ -147,13 +139,13 @@ export default function Proxies({ status }: { status: Status }) {
             {!loaded && status.running && <div className="muted tiles-empty">加载中…</div>}
           </div>
         </div>
-      </section>
+      </div>
 
-      <section className="card pane-card proxies-groups">
-        <div className="pane-card-head">
-          <span className="tile-title groups">策略组</span>
-        </div>
-        <div className="pane-card-body">
+      <div className="tile-head">
+        <span className="tile-title groups">策略组</span>
+      </div>
+      <div className="plist tile-card proxies-groups">
+        <div className="tile-scroll">
           <div className="tiles">
             {shownGroups.map((g) => (
               <div key={g.name} className="tile-wrap">
@@ -169,7 +161,7 @@ export default function Proxies({ status }: { status: Status }) {
             <AddTile label="添加策略组" empty={shownGroups.length === 0} disabled={!status.running} onClick={() => setDialog("group")} />
           </div>
         </div>
-      </section>
+      </div>
 
       {open && openGroup && (
         <div className="menu members" style={open.style} onClick={(e) => e.stopPropagation()}>
