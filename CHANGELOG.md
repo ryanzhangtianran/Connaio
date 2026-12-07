@@ -2,7 +2,7 @@
 
 历史补丁按系列合并在下面。每组末尾的链接指向该系列最后一个正式发布，可下载对应的安装包。
 
-## 2.3 系列 · 锐捷 SSL VPN（2.3.0–2.3.2）
+## 2.3 系列 · 锐捷 SSL VPN（2.3.0–2.3.3）
 
 - 内核原生实现锐捷 RG-SSLVPN 2.5.0 协议（HTTPS 登录认证、DTLS 1.2 + HMAC-SHA1 Cookie 握手、LZO 压缩与用户态 IP 协议栈，免驱动免 root），支持多 IP 网关端点自动选路与心跳保活。
 - 解析网关下发路由（TLV `0x89`），新增 `RUIJIE` 动态分流规则、`/ruijie` 状态与测试登录接口。
@@ -10,8 +10,9 @@
 - 内核同步上游 mihomo 至 v1.19.34 / Alpha，包含 Tailscale、DNS 切网重置、Linux 进程规则、Sniffer、XHTTP 与内存优化等修复。
 - 通用设置页移除静态说明文字与全局测速地址，日志级别改为分段选择器；测速地址移至代理节点编辑弹窗，支持按节点自定义测速地址。
 - 代理编辑弹窗全面支持 Tailscale、EasyConnect、Ruijie、OpenVPN 及其他所有协议节点，支持为 Tailscale 等 VPN 节点自定义测速地址。
+- 修复应用更新可并发触发多次下载导致进度条抽搐的问题，并在切换页面或重开窗口后恢复进度显示；修复策略页编辑 VPN 节点后草稿未同步、测速组未跳过内置目标、配置页防重入及代理编辑弹窗边界问题。
 
-[下载 2.3.2](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.3.2)
+[下载 2.3.3](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.3.3)
 
 ## 2.2 系列 · 实时连接与配置可靠性（2.2.0–2.2.4）
 
