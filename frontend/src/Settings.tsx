@@ -240,7 +240,7 @@ export function General() {
           </div>
         )}
         <Row title="内核版本">
-          <span className="muted">{about ? `${about.coreVersion || "—"} · ${about.attached ? "root" : "当前用户"}` : "—"}</span>
+          <span className="muted">{about?.coreVersion ? about.coreVersion.split("+")[0] : "—"}</span>
         </Row>
         <Row title="数据目录">
           <button className="btn ctl" onClick={() => SettingsService.OpenDataDir()}>{words.showInFiles}</button>
