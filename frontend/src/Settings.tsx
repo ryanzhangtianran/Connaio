@@ -16,6 +16,16 @@ function Row({ title, desc, list, children }: { title: string; desc?: React.Reac
   );
 }
 
+// Section is one grouped settings card: its heading above, and its rows in a rounded card that scrolls inside if space runs out.
+function Section({ title, children }: { title?: string; children: React.ReactNode }) {
+  return (
+    <div className="settings-card">
+      {title && <div className="section-title">{title}</div>}
+      <div className="settings-group">{children}</div>
+    </div>
+  );
+}
+
 // Switch is WebKit's native toggle (<input type=checkbox switch>, Safari 17.4+).
 export function Switch({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return <input type="checkbox" {...{ switch: "" }} checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />;
@@ -85,8 +95,7 @@ function Appearance() {
   const theme = get("theme") || "system";
   const now = get("accent") || get("accent.light") || accents[0]; // accent.light: the light mode's, when each mode had its own
   return (
-    <div className="card settings-card">
-      <div className="section-title">外观</div>
+    <Section title="外观">
       <Row title="外观模式">
         <Seg options={[["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]]} value={theme} onChange={(v) => set("theme", v)} />
       </Row>
@@ -96,7 +105,7 @@ function Appearance() {
           <input type="color" title="自定义" className={accents.includes(now) ? "" : "on"} style={accents.includes(now) ? undefined : { background: now }} value={now} onChange={(e) => set("accent", e.target.value)} />
         </div>
       </Row>
-    </div>
+    </Section>
   );
 }
 
@@ -114,8 +123,7 @@ function ProxySettings({ port }: { port: number }) {
     ? `$env:HTTP_PROXY="http://127.0.0.1:${port}"; $env:HTTPS_PROXY="http://127.0.0.1:${port}"; $env:ALL_PROXY="socks5://127.0.0.1:${port}"`
     : `export http_proxy=http://127.0.0.1:${port} https_proxy=http://127.0.0.1:${port} all_proxy=socks5://127.0.0.1:${port}`;
   return (
-    <div className="card settings-card">
-      <div className="section-title">代理</div>
+    <Section title="代理">
       <Row title="不经代理" desc={bypass.length ? `${bypass.slice(0, 3).join("、")}${bypass.length > 3 ? ` 等 ${bypass.length} 项` : ""}` : undefined}>
         <button className="btn ctl" onClick={() => setEditingBypass(true)}>编辑</button>
       </Row>
@@ -128,7 +136,7 @@ function ProxySettings({ port }: { port: number }) {
       <Row title="终端代理命令">
         <button className="btn ctl" onClick={() => { copyText(command); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "已复制" : "复制"}</button>
       </Row>
-    </div>
+    </Section>
   );
 }
 
@@ -177,8 +185,7 @@ export function General() {
 
   return (
     <>
-      <div className="card settings-card">
-        <div className="section-title">内核</div>
+      <Section title="内核">
         <Row title="代理端口">
           <input className="ctl" value={portText} onChange={(e) => setPortText(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && (validPort(portText) && portText !== String(port) ? setPort(Number(portText)) : setPortText(String(port)))}
@@ -195,12 +202,11 @@ export function General() {
             ? <button className="btn ctl" disabled={!!busy || updating} onClick={() => run(EnhancedService.Uninstall(), "root")}>{busy === "root" ? "移除中…" : "移除"}</button>
             : <button className="btn ctl" disabled={!!busy || updating} onClick={() => run(EnhancedService.Grant(), "root")}>{busy === "root" ? "授予中…" : "授予"}</button>}
         </Row>
-      </div>
+      </Section>
 
       <ProxySettings port={port} />
 
-      <div className="card settings-card">
-        <div className="section-title">应用</div>
+      <Section title="应用">
         <Row title="开机时启动">
           <Switch on={login} onChange={(v) => { setLogin(v); run(SettingsService.SetLaunchAtLogin(v)); }} />
         </Row>
@@ -209,12 +215,11 @@ export function General() {
             <Switch on={traySpeed} onChange={(v) => { setTraySpeed(v); run(SettingsService.SetTraySpeed(v)); }} />
           </Row>
         )}
-      </div>
+      </Section>
 
       <Appearance />
 
-      <div className="card settings-card">
-        <div className="section-title">更新</div>
+      <Section title="更新">
         <Row title={`当前版本 ${version}`} desc={update ? (update.newer ? `发现新版本 ${update.latest}，从 GitHub Releases 下载安装后自动重启` : "已是最新版本") : undefined}>
           {updating || update?.newer
             ? <button className="btn ctl" disabled={updating || !!busy} onClick={startUpdate}>{updating ? updateLabel(progress) : "更新"}</button>
@@ -229,7 +234,7 @@ export function General() {
             </div>
           </div>
         )}
-      </div>
+      </Section>
     </>
   );
 }
@@ -394,8 +399,7 @@ export function Dns() {
   useEffect(() => setRangeText(range ?? ""), [range]);
   return (
     <>
-      <div className="card settings-card">
-        <div className="section-title">基本</div>
+      <Section title="基本">
         <Row title="启用 DNS"><Switch on={enable} onChange={setEnable} /></Row>
         <Row title="模式">
           <Seg options={[["fake-ip", "FAKE-IP"], ["redir-host", "REDIR-HOST"]]} value={mode} onChange={setMode} />
@@ -406,20 +410,18 @@ export function Dns() {
         <Row title="解析 IPv6"><Switch on={ipv6} onChange={setIPv6} /></Row>
         <Row title="DoH 优先使用 HTTP/3"><Switch on={h3} onChange={setH3} /></Row>
         <Row title="DNS 查询遵循规则"><Switch on={respect} onChange={setRespect} /></Row>
-      </div>
+      </Section>
 
-      <div className="card settings-card">
-        <div className="section-title">上游服务器</div>
+      <Section title="上游服务器">
         <ListSetting collapsible title="主服务器" path="dns.nameserver" placeholder="如 https://doh.pub/dns-query 或 223.5.5.5" />
         <ListSetting collapsible title="引导服务器" path="dns.default-nameserver" placeholder="如 223.5.5.5" />
         <ListSetting collapsible title="代理节点域名" path="dns.proxy-server-nameserver" placeholder="如 https://doh.pub/dns-query" />
         <ListSetting collapsible title="直连域名" path="dns.direct-nameserver" placeholder="如 system" />
         <ListSetting collapsible title="备用服务器" path="dns.fallback" placeholder="如 https://1.1.1.1/dns-query" />
         <PolicySetting />
-      </div>
+      </Section>
 
-      <div className="card settings-card">
-        <div className="section-title">Fake-IP</div>
+      <Section title="Fake-IP">
         <Row title="地址段">
           <div className="inline">
             <input value={rangeText} onChange={(e) => setRangeText(e.target.value)} style={{ width: 160 }} />
@@ -427,18 +429,16 @@ export function Dns() {
           </div>
         </Row>
         <ListSetting collapsible title="不分配虚拟 IP 的域名" path="dns.fake-ip-filter" placeholder="如 +.lan、time.*.com" />
-      </div>
+      </Section>
 
-      <div className="card settings-card">
-        <div className="section-title">系统</div>
+      <Section title="系统">
         <Row title="跟随系统分域名 DNS"><Switch on={split} onChange={setSplit} /></Row>
         <Row title="使用系统 HOSTS"><Switch on={hosts} onChange={setHosts} /></Row>
-      </div>
+      </Section>
 
-      <div className="card settings-card">
-        <div className="section-title">检测</div>
+      <Section title="检测">
         <LeakTest />
-      </div>
+      </Section>
     </>
   );
 }
@@ -448,11 +448,11 @@ export function AboutPage() {
   useEffect(() => { SettingsService.About().then(setAbout); }, []);
   if (!about) return null;
   return (
-    <div className="card settings-card">
+    <Section>
       <Row title="Connaio">{about.version}</Row>
       <Row title="内核">{about.coreVersion || "—"}</Row>
       <Row title="内核运行方式">{about.attached ? "root" : "当前用户"}</Row>
       <Row title="数据目录"><button className="btn" onClick={() => SettingsService.OpenDataDir()}>{words.showInFiles}</button></Row>
-    </div>
+    </Section>
   );
 }

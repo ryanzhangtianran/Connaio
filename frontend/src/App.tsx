@@ -129,11 +129,11 @@ export default function App() {
     { key: "rules", title: "规则", page: <Rules status={status} /> },
     { key: "processes", title: "增强", page: <Processes status={status} mode={enhanced} rooted={rooted} /> },
     { key: "profiles", title: "配置", page: <div className="grouped profiles-page"><Profiles /></div> },
-    { key: "dns", title: "DNS", page: <div className="card settings-scroll-card dns-page"><div className="settings-scroll-body"><Dns /></div></div> },
+    { key: "dns", title: "DNS", page: <div className="grouped dns-page"><Dns /></div> },
     { key: "dashboard", title: "连接", page: <Dashboard status={status} /> },
     { key: "logs", title: "日志", page: <Logs /> },
-    { key: "general", title: "通用", page: <div className="card settings-scroll-card"><div className="settings-scroll-body"><General /></div></div> },
-    { key: "about", title: "关于", page: <div className="card settings-scroll-card"><div className="settings-scroll-body"><AboutPage /></div></div> },
+    { key: "general", title: "通用", page: <div className="grouped"><General /></div> },
+    { key: "about", title: "关于", page: <div className="grouped"><AboutPage /></div> },
   ];
 
   return (

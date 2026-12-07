@@ -120,41 +120,28 @@ button { font: inherit; color: inherit; }
 .event-text { margin-top: 3px; font-size: 13px; line-height: 1.45; word-break: break-word; }
 .events { position: relative; --wails-draggable: no-drag; }
 .pill .dot { width: 6px; height: 6px; }
-.page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: var(--gap); } /* flush with the sidebar on top, bottom and sides; every page fills the viewport and scrolls inside its cards */
-/* every page fills the window flush with the sidebar */
-.activity, .dash, .rules-page, .profiles-page, .processes-page, .logs-card, .fill-page, .settings-scroll-card { flex: 1; min-height: 0; }
+.page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: var(--gap); } /* flush with the sidebar on top, bottom and sides; cards fit within one page and scroll internally if needed */
+/* pages never overflow past one screen */
+.activity, .dash, .rules-page, .profiles-page, .processes-page, .logs-card, .fill-page, .page > .grouped { flex: 1; min-height: 0; }
 .fill-empty { flex: 1; min-height: 0; display: grid; place-items: center; }
 
-/* full-height multi-card pages (策略, 反向, VPN, 设备): pinned card headers with internal scroll */
-.fill-page { display: flex; flex-direction: column; gap: var(--gap); }
+/* multi-card pages (策略, 反向, VPN, 设备): separate cards that fit naturally and cap/scroll inside when full */
+.fill-page { display: flex; flex-direction: column; gap: var(--gap); overflow: hidden; }
 .fill-page > .big-seg { flex: none; }
 .pane-card { display: flex; flex-direction: column; padding: 0; }
 .pane-card-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.pane-card-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 14px 16px; }
-.pane-card-body > .pane-empty { height: 100%; display: grid; place-items: center; }
-.proxies-nodes { flex: 1.3; min-height: 0; }
-.proxies-groups { flex: 1; min-height: 0; }
-.tunnels-list { flex: 0 1 auto; max-height: 36%; min-height: 152px; }
-.tunnels-live { flex: 1; min-height: 0; }
-.vpn-list { flex: 1; min-height: 0; }
+.pane-card-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 14px 16px; }
+.pane-card-body > .pane-empty { padding: 14px 0; display: grid; place-items: center; }
+.proxies-nodes { flex: 0 1 auto; min-height: 156px; }
+.proxies-groups { flex: 0 1 auto; min-height: 156px; }
+.tunnels-list { flex: 0 1 auto; max-height: 36%; min-height: 156px; }
+.tunnels-live { flex: 0 1 auto; min-height: 0; }
+.vpn-list { flex: 0 1 auto; min-height: 156px; }
 .vpn-test { flex: 0 1 auto; max-height: 40%; }
 .vpn-test-form { flex: none; margin-top: 0; padding: 12px 16px; }
 .vpn-test-results { padding-top: 0; }
 .devices-lan { flex: none; }
-.devices-list { flex: 1; min-height: 0; }
-
-/* single-card settings pages (DNS, 通用, 关于): full height, scrolling cleanly inside the card */
-.settings-scroll-card { display: flex; flex-direction: column; padding: 0; }
-.settings-scroll-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 14px 18px; }
-.settings-scroll-body .settings-card { padding: 0; margin: 0; background: none; border: 0; box-shadow: none; overflow: visible; border-radius: 0; }
-.settings-scroll-body .settings-card + .settings-card { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
-.settings-scroll-body .settings-card > .section-title { margin: 0 0 6px; font-size: 12px; color: var(--text-2); }
-.settings-scroll-body .setting-row { padding: 9px 0; }
-.settings-scroll-body .section-title + .setting-row,
-.settings-scroll-body .settings-card > .setting-row:first-child { border-top: 0; }
-.dns-page .settings-scroll-body .settings-card + .settings-card { margin-top: 10px; padding-top: 10px; }
-.dns-page .settings-scroll-body .setting-row { padding: 7px 0; min-height: 36px; }
-.dns-page .fold-body .list-items { max-height: 220px; overflow-y: auto; }
+.devices-list { flex: 0 1 auto; min-height: 0; }
 
 .menu { position: absolute; z-index: 10; margin-top: 4px; padding: 4px; border-radius: 10px; background: var(--card); backdrop-filter: blur(30px); box-shadow: 0 8px 30px rgba(0,0,0,.18); border: 1px solid var(--line); }
 .menu button { display: flex; justify-content: space-between; gap: 16px; width: 100%; padding: 6px 12px; border: 0; border-radius: 6px; background: none; text-align: left; font-size: 13px; }
@@ -434,16 +421,22 @@ tr.muted td { color: var(--text-2); text-decoration: line-through; }
 /* a destructive button waiting for its second click (useConfirm): red, and shown even where its row hides it */
 .btn.armed, .link-btn.armed { color: var(--bad); border-color: var(--bad); visibility: visible !important; }
 .menu button.armed { background: var(--bad); color: #fff; }
-.grouped .settings-card { padding: 0; margin: 0; background: none; border: 0; box-shadow: none; overflow: visible; }
-.grouped .settings-card > .section-title { margin: 14px 4px 8px; }
+.page > .grouped { display: flex; flex-direction: column; overflow: hidden; }
+.grouped .settings-card { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; padding: 0; margin: 0; background: none; border: 0; box-shadow: none; overflow: visible; }
+.grouped .settings-card:has(.fold-row[open], .leak-servers) { flex-shrink: 100; }
+.grouped .settings-card > .section-title { flex: none; margin: 12px 4px 6px; }
 /* the page's first heading starts where other pages start their first card */
 .page > :is(.grouped:first-child, .core-down + .grouped) > :is(.settings-card:first-child > .section-title:first-child, .group-title:first-child),
 .page > :is(.group-title:first-child, .core-down + .group-title, .tile-head:first-child, .core-down + .tile-head),
 .processes-page > .group-title:first-child { margin-top: 0; } /* the page's first, not a block further down (增强's 路由排除) */
-.grouped .settings-card:first-child > .setting-row:first-child { margin-top: 16px; }
-.grouped .setting-row { padding: 10px 16px; background: var(--card); } /* 通用 fits one window at the smallest size */
-.grouped .section-title + .setting-row, .grouped .settings-card > .setting-row:first-child { border-top: 0; border-top-left-radius: 12px; border-top-right-radius: 12px; }
-.grouped .settings-card > .setting-row:last-child { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
+.grouped .settings-group { flex: 0 1 auto; min-height: 0; overflow-y: auto; border-radius: 12px; background: var(--card); }
+.grouped .settings-group > .setting-row { padding: 10px 16px; }
+.grouped .settings-group > .setting-row:first-child { border-top: 0; }
+.grouped .settings-group > .update-progress { padding: 0 16px 12px; }
+.dns-page { gap: clamp(6px, 1vh, 10px); }
+.dns-page .settings-card > .section-title { margin: 0 4px 5px; }
+.dns-page .settings-group > .setting-row { padding: 7px 16px; min-height: 36px; }
+.dns-page .fold-body .list-items { max-height: 180px; overflow-y: auto; }
 
 /* profiles: grouped lists with a toolbar, as in the settings sheet */
 .group-title { margin: 14px 4px 8px; font-weight: 600; }
@@ -525,7 +518,7 @@ tr.muted td.rule-actions { text-decoration: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .setting-row.list-row { flex-direction: column; align-items: stretch; gap: 8px; }
 .setting-row.fold-row { display: block; border-top: 1px solid var(--line); }
-.grouped .section-title + .setting-row.fold-row { border-top: 0; }
+.grouped .settings-group > .setting-row.fold-row:first-child { border-top: 0; }
 .fold-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; cursor: pointer; }
 .fold-head::-webkit-details-marker { display: none; }
 .fold-meta { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 65%; }
@@ -1066,7 +1059,6 @@ tr.muted td.rule-actions { text-decoration: none; }
 
   .pane-card-head { padding: 10px 14px; }
   .pane-card-body { padding: 12px 14px; }
-  .settings-scroll-body { padding: 12px 14px; }
   .live-item { padding: 10px 0; }
   .live-head { gap: 6px; font-size: 12px; }
   .live-stat { margin-left: 8px; gap: 4px; font-size: 11px; }
@@ -1084,8 +1076,8 @@ tr.muted td.rule-actions { text-decoration: none; }
   .config-search { flex: 0 1 130px; min-width: 72px; }
 
   .setting-row { gap: 12px; }
-  .grouped .setting-row { padding: 10px 14px; }
-  .dns-page .settings-scroll-body .setting-row { padding: 6px 0; min-height: 34px; }
+  .grouped .settings-group > .setting-row { padding: 10px 14px; }
+  .dns-page .settings-group > .setting-row { padding: 6px 14px; min-height: 34px; }
   .seg button { padding: 3px 11px; }
   .big-seg button { padding: 4px 0; }
   .swatches { gap: 6px; }
@@ -1123,7 +1115,9 @@ tr.muted td.rule-actions { text-decoration: none; }
 
 @media (max-height: 820px) {
   .profiles-page .config-card { min-height: 120px; }
-  .dns-page .settings-scroll-body .setting-row { padding: 6px 0; min-height: 33px; }
+  .dns-page { gap: 5px; }
+  .dns-page .settings-card > .section-title { margin: 0 4px 4px; }
+  .dns-page .settings-group > .setting-row { padding: 6px 14px; min-height: 33px; }
 }
 
 @media (min-width: 1361px) and (max-height: 820px) {

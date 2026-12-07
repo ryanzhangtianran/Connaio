@@ -78,9 +78,11 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
         </div>
       </div>
 
-      <div className="grouped"><div className="card settings-card">
+      <div className="grouped"><div className="settings-card">
         <div className="section-title">路由排除</div>
-        <ListSetting collapsible title="排除网段" path="tun.route-exclude-address" placeholder="如 192.168.0.0/16" fix={cidr} invalid="网段格式无效，如 192.168.0.0/16 或 10.1.2.3" />
+        <div className="settings-group">
+          <ListSetting collapsible title="排除网段" path="tun.route-exclude-address" placeholder="如 192.168.0.0/16" fix={cidr} invalid="网段格式无效，如 192.168.0.0/16 或 10.1.2.3" />
+        </div>
       </div></div>
 
       <div className="group-title">{words.partial}</div>
@@ -91,8 +93,8 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
         </div>
       </div>
 
-      <div className="plist tree processes-card">
-        {partial ? <>
+      {partial && (
+        <div className="plist tree processes-card">
           <div className="plist-tools">
             <input data-search className="dash-search" placeholder="搜索" value={query} onChange={(e) => setQuery(e.target.value)} />
             <span className="grow" />
@@ -141,8 +143,8 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
               );
             })}
           </div>
-        </> : <div className="pane-empty muted">未开启{words.partial}</div>}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
