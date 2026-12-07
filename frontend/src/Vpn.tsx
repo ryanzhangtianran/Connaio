@@ -438,37 +438,44 @@ export default function Vpn({ status }: { status: Status }) {
   };
 
   return (
-    <>
-      <div className="hint">仅 VPN 网段与域名的流量经 VPN，其余按规则处理。</div>
-      <div className="tile-head"><span className="tile-title groups">VPN</span></div>
-      <div className="tiles">
-        {vpns.map((v) => {
-          const name = String(v.proxy?.name ?? "");
-          const state = v.state;
-          return (
-            <button key={name} className={`tile ${current?.proxy?.name === name ? "selected" : ""}`} onClick={() => setEditing(current?.proxy?.name === name ? null : v)}>
-              <span className="kind">{types[v.proxy?.["connaio-lan"] ? "lan" : String(v.proxy?.type)] ?? ""}</span>
-              <span className="name">{name}</span>
-              <span className={`foot ${v.kicked ? "delay-bad" : v.kicks ? "delay-warn" : stateClass[state]}`}>{v.kicked ? "别处登录，已暂停" : v.kicks ? `被打断 ${v.kicks} 次` : stateLabel[state]}</span>
-            </button>
-          );
-        })}
-        <AddTile label="添加 VPN" empty={vpns.length === 0} onClick={() => setEditing("new")} />
-      </div>
+    <div className="fill-page vpn-page">
+      <section className="card pane-card vpn-list">
+        <div className="pane-card-head"><span className="tile-title groups">VPN</span></div>
+        <div className="pane-card-body">
+          <div className="tiles">
+            {vpns.map((v) => {
+              const name = String(v.proxy?.name ?? "");
+              const state = v.state;
+              return (
+                <button key={name} className={`tile ${current?.proxy?.name === name ? "selected" : ""}`} onClick={() => setEditing(current?.proxy?.name === name ? null : v)}>
+                  <span className="kind">{types[v.proxy?.["connaio-lan"] ? "lan" : String(v.proxy?.type)] ?? ""}</span>
+                  <span className="name">{name}</span>
+                  <span className={`foot ${v.kicked ? "delay-bad" : v.kicks ? "delay-warn" : stateClass[state]}`}>{v.kicked ? "别处登录，已暂停" : v.kicks ? `被打断 ${v.kicks} 次` : stateLabel[state]}</span>
+                </button>
+              );
+            })}
+            <AddTile label="添加 VPN" empty={vpns.length === 0} onClick={() => setEditing("new")} />
+          </div>
+        </div>
+      </section>
       {editing && <VpnEditor key={String(current?.proxy?.name ?? "new")} status={status} initial={current} live={vpns.find((v) => v.proxy?.name === current?.proxy?.name) ?? null}
         tunnel={tunnels.find((t) => t.name === current?.proxy?.name) ?? null} onDone={() => { setEditing(null); load(); }}
         onConnected={(name) => setAwaiting({ name, until: Date.now() + 60_000 })} />}
 
       {vpns.some((v) => v.active) && (
-        <div className="card" style={{ marginTop: 16 }}>
-          <div className="label">测试</div>
-          <div className="form">
+        <section className="card pane-card vpn-test">
+          <div className="pane-card-head"><span className="label">测试</span></div>
+          <div className="form vpn-test-form">
             <input className="grow" placeholder="目标，如 10.1.2.3:22" value={target} onChange={(e) => setTarget(e.target.value)} onKeyDown={(e) => e.key === "Enter" && target && !testing && test()} />
             <button className="btn primary" disabled={testing || !target.trim() || !status.running} onClick={test}>{testing ? "测试中…" : "测试"}</button>
           </div>
-          {result.map((l, i) => <div key={i} className={`detail-row ${/失败|超时|拒绝|应答|连不上/.test(l) ? "error" : ""}`}>{l}</div>)}
-        </div>
+          {result.length > 0 && (
+            <div className="pane-card-body vpn-test-results">
+              {result.map((l, i) => <div key={i} className={`detail-row ${/失败|超时|拒绝|应答|连不上/.test(l) ? "error" : ""}`}>{l}</div>)}
+            </div>
+          )}
+        </section>
       )}
-    </>
+    </div>
   );
 }

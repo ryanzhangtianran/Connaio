@@ -6,7 +6,7 @@ import { ExitCell } from "./ExitIP";
 import { PathLine, hopsTo, clientOf, hostOf, isProxyPort, localRule, useMixedPort } from "./TunnelRoutes";
 import { Icon } from "./icons";
 import { nonNull, sizeText, speed } from "./format";
-import { useConfirm, usePoll } from "./hooks";
+import { anchorPos, useClickAway, useConfirm, usePoll } from "./hooks";
 import { AddTile } from "./Settings";
 
 const stateLabel: Record<string, string> = { running: "运行中", connecting: "连接中", retrying: "重试中", stopped: "已停止" };
@@ -27,7 +27,7 @@ function LiveRoutes({ conns, tunnels, mine, mixedPort, rates }: { conns: Conn[];
     entry.cs.push(c);
     byTunnel.set(key, entry);
   }
-  if (byTunnel.size === 0) return <div className="live-empty muted small">暂无隧道</div>;
+  if (byTunnel.size === 0) return <div className="pane-empty muted small">暂无隧道</div>;
   const total = (cs: Conn[]) => cs.reduce((n, x) => n + x.upload + x.download, 0);
   return (
     <div className="live-routes">
@@ -40,7 +40,7 @@ function LiveRoutes({ conns, tunnels, mine, mixedPort, rates }: { conns: Conn[];
         }
         const proxied = isProxyPort(hop.target, mixedPort);
         return (
-          <div key={`${hop.name}-${hop.target}`} className="card live-card">
+          <div key={`${hop.name}-${hop.target}`} className="live-item">
             <div className="live-head">
               <span className="client-icon tunnel"><Icon name="tunnels" className="" /></span>
               <b>{hop.name}</b>
@@ -85,10 +85,10 @@ export default function Tunnels({ status }: { status: Status }) {
   const [tunnels, setTunnels] = useState<Tunnel[]>([]);
   const [mine, setMine] = useState<Record<string, any>[]>([]);
   const [dialog, setDialog] = useState<Record<string, any> | true | null>(null); // true: a new tunnel; else the one edited
-  const [open, setOpen] = useState("");
-  const [openRight, setOpenRight] = useState(false);
+  const [open, setOpen] = useState<{ name: string; style: React.CSSProperties } | null>(null);
   const [switching, setSwitching] = useState(""); // the tunnel being started or stopped
   const [armed, confirm] = useConfirm();
+  useClickAway(!!open, () => setOpen(null));
   const [conns, setConns] = useState<Conn[]>([]);
   const mixedPort = useMixedPort();
   // relays: the connaio-relay versions this app carries; a tunnel's relay reporting another is outdated
@@ -123,52 +123,62 @@ export default function Tunnels({ status }: { status: Status }) {
 
   const remove = (name: string) => ProfileService.RemoveTunnel(name).then(() => ProfileService.RemoveRule(localRule(name))).then(load);
 
+  const openTunnel = open ? tunnels.find((t) => t.name === open.name) ?? null : null;
+  const openOwn = openTunnel ? mine.find((m) => m.name === openTunnel.name) : undefined;
+
   return (
-    <>
-      <div className="hint">经 WireGuard 将本机服务暴露至公网。</div>
-
-      <div className="tile-head"><span className="tile-title groups">隧道</span></div>
-      <div className="tiles">
-        {tunnels.map((t) => {
-          const forwards = t.forwards ?? [];
-          const own = mine.find((m) => m.name === t.name);
-          return (
-            <div key={t.name} className="tile-wrap">
-              <button className={`tile ${open === t.name ? "selected" : ""}`} onClick={(e) => { setOpenRight(e.currentTarget.getBoundingClientRect().left + 330 > window.innerWidth); setOpen(open === t.name ? "" : t.name); }}>
-                <span className="kind">WireGuard · {forwards.length} 条转发</span>
-                <span className="name">{t.name}</span>
-                <span className={`foot ${stateClass[t.state] ?? ""}`}>{switching === t.name ? "切换中…" : stateLabel[t.state] ?? t.state}{t.error && " · 有错误"}{outdated(t) && <span className="delay-warn"> · 服务器程序需更新</span>}</span>
-              </button>
-              {open === t.name && (
-                <div className={`menu members detail ${openRight ? "align-right" : ""}`} onClick={(e) => e.stopPropagation()}>
-                  <div className="detail-head">
-                    {stateLabel[t.state] ?? t.state} · 自 {new Date(t.since).toLocaleTimeString()}
-                  </div>
-                  {t.error && <div className="error small detail-head">{t.error}</div>}
-                  {outdated(t) && <div className="delay-warn small detail-head">服务器程序较旧，请在编辑中重新安装。</div>}
-                  {forwards.map((f, i) => (
-                    <div key={i} className="detail-row">
-                      <span className="muted">{f.remote} → {f.local}</span>
-                    </div>
-                  ))}
-                  {own && <>
-                    {/* a stopped tunnel stays in the config, disabled, until started again */}
-                    <button onClick={() => { setOpen(""); setSwitching(t.name); ProfileService.SetTunnelDisabled(t.name, t.state !== "stopped").then(poll).finally(() => setSwitching("")); }}>{t.state === "stopped" ? "开始连接" : "停止连接"}</button>
-                    <button onClick={() => { setDialog(own); setOpen(""); }}>编辑此隧道</button>
-                    <button className={`danger ${armed === t.name ? "armed" : ""}`} onClick={() => confirm(t.name, () => { remove(t.name); setOpen(""); })}>{armed === t.name ? "确认删除" : "删除此隧道"}</button>
-                  </>}
+    <div className="fill-page tunnels-page">
+      <section className="card pane-card tunnels-list">
+        <div className="pane-card-head"><span className="tile-title groups">隧道</span></div>
+        <div className="pane-card-body">
+          <div className="tiles">
+            {tunnels.map((t) => {
+              const forwards = t.forwards ?? [];
+              return (
+                <div key={t.name} className="tile-wrap">
+                  <button className={`tile ${open?.name === t.name ? "selected" : ""}`}
+                    onClick={(e) => { e.stopPropagation(); setOpen(open?.name === t.name ? null : { name: t.name, style: anchorPos(e.currentTarget, 330) }); }}>
+                    <span className="kind">WireGuard · {forwards.length} 条转发</span>
+                    <span className="name">{t.name}</span>
+                    <span className={`foot ${stateClass[t.state] ?? ""}`}>{switching === t.name ? "切换中…" : stateLabel[t.state] ?? t.state}{t.error && " · 有错误"}{outdated(t) && <span className="delay-warn"> · 服务器程序需更新</span>}</span>
+                  </button>
                 </div>
-              )}
-            </div>
-          );
-        })}
-        <AddTile label="添加隧道" empty={tunnels.length === 0} disabled={!status.running} onClick={() => setDialog(true)} />
-      </div>
+              );
+            })}
+            <AddTile label="添加隧道" empty={tunnels.length === 0} disabled={!status.running} onClick={() => setDialog(true)} />
+          </div>
+        </div>
+      </section>
 
-      <div className="tile-head"><span className="tile-title groups">实时链路</span></div>
-      <LiveRoutes conns={conns} tunnels={tunnels} mine={mine} mixedPort={mixedPort} rates={rates} />
+      <section className="card pane-card tunnels-live">
+        <div className="pane-card-head"><span className="tile-title groups">实时链路</span></div>
+        <div className="pane-card-body">
+          <LiveRoutes conns={conns} tunnels={tunnels} mine={mine} mixedPort={mixedPort} rates={rates} />
+        </div>
+      </section>
+
+      {open && openTunnel && (
+        <div className="menu members detail" style={open.style} onClick={(e) => e.stopPropagation()}>
+          <div className="detail-head">
+            {stateLabel[openTunnel.state] ?? openTunnel.state} · 自 {new Date(openTunnel.since).toLocaleTimeString()}
+          </div>
+          {openTunnel.error && <div className="error small detail-head">{openTunnel.error}</div>}
+          {outdated(openTunnel) && <div className="delay-warn small detail-head">服务器程序较旧，请在编辑中重新安装。</div>}
+          {(openTunnel.forwards ?? []).map((f, i) => (
+            <div key={i} className="detail-row">
+              <span className="muted">{f.remote} → {f.local}</span>
+            </div>
+          ))}
+          {openOwn && <>
+            {/* a stopped tunnel stays in the config, disabled, until started again */}
+            <button onClick={() => { setOpen(null); setSwitching(openTunnel.name); ProfileService.SetTunnelDisabled(openTunnel.name, openTunnel.state !== "stopped").then(poll).finally(() => setSwitching("")); }}>{openTunnel.state === "stopped" ? "开始连接" : "停止连接"}</button>
+            <button onClick={() => { setDialog(openOwn); setOpen(null); }}>编辑此隧道</button>
+            <button className={`danger ${armed === openTunnel.name ? "armed" : ""}`} onClick={() => confirm(openTunnel.name, () => { remove(openTunnel.name); setOpen(null); })}>{armed === openTunnel.name ? "确认删除" : "删除此隧道"}</button>
+          </>}
+        </div>
+      )}
 
       {dialog && <TunnelDialog editing={dialog === true ? undefined : dialog} onClose={() => { setDialog(null); load(); }} />}
-    </>
+    </div>
   );
 }

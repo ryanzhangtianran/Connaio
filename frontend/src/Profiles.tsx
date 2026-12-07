@@ -1,48 +1,169 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Clipboard } from "@wailsio/runtime";
 import { CoreService, ProfileService, SettingsService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
-import type { Offer, OverrideParts, Profiles as ProfilesData, Resource } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
+import type { Offer, Profiles as ProfilesData, Resource } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import type { Profile } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/profile";
 import { ago, errText, plain, sizeText, words } from "./format";
 import { on, useConfirm } from "./hooks";
 import Dialog from "./Dialog";
-import { Seg } from "./Settings";
 
 const host = (url: string) => { try { return new URL(url).host; } catch { return url; } };
+const LINE_H = 20; // must match .config-editor line-height in style.css
 
-// overrideFields are suggestions for the field box; any dotted path works.
-const overrideFields = [
-  // general
-  "mixed-port", "port", "socks-port", "redir-port", "tproxy-port", "allow-lan", "bind-address", "lan-allowed-ips", "lan-disallowed-ips",
-  "authentication", "skip-auth-prefixes", "mode", "log-level", "ipv6", "unified-delay", "tcp-concurrent", "find-process-mode",
-  "global-client-fingerprint", "keep-alive-interval", "keep-alive-idle", "disable-keep-alive", "interface-name", "routing-mark",
-  "geodata-mode", "geodata-loader", "geo-auto-update", "geo-update-interval", "geox-url.geoip", "geox-url.geosite", "geox-url.mmdb",
-  "profile.store-selected", "profile.store-fake-ip", "global-ua", "etag-support",
-  // dns
-  "dns.enable", "dns.listen", "dns.ipv6", "dns.enhanced-mode", "dns.fake-ip-range", "dns.fake-ip-filter", "dns.fake-ip-filter-mode",
-  "dns.default-nameserver", "dns.nameserver", "dns.fallback", "dns.fallback-filter.geoip", "dns.fallback-filter.ipcidr",
-  "dns.proxy-server-nameserver", "dns.direct-nameserver", "dns.nameserver-policy", "dns.use-hosts", "dns.use-system-hosts",
-  "dns.use-system-resolvers", "dns.respect-rules", "dns.prefer-h3", "dns.cache-algorithm", "hosts",
-  // tun
-  "tun.stack", "tun.mtu", "tun.dns-hijack", "tun.auto-route", "tun.auto-detect-interface", "tun.strict-route",
-  "tun.route-address", "tun.route-exclude-address", "tun.inet4-address", "tun.inet6-address", "tun.endpoint-independent-nat",
-  // sniffer
-  "sniffer.enable", "sniffer.force-dns-mapping", "sniffer.parse-pure-ip", "sniffer.override-destination",
-  "sniffer.sniff.HTTP.ports", "sniffer.sniff.TLS.ports", "sniffer.sniff.QUIC.ports", "sniffer.force-domain", "sniffer.skip-domain",
-  // ntp, experimental
-  "ntp.enable", "ntp.server", "ntp.port", "ntp.interval", "ntp.write-to-system", "experimental.quic-go-disable-gso",
-  // lists the override extends or trims
-  "prepend-rules", "append-rules", "prepend-proxies", "prepend-proxy-groups", "remove-proxies", "remove-proxy-groups", "rules",
-];
+type TocItem = { label: string; line: number; offset: number; endOffset: number };
+type TocSection = TocItem & { id: string; count?: number; children: TocItem[] };
 
-// Profiles lists subscriptions and local configs (click to select, double-click to use), the
-// override merged on top, and where it is all stored.
-// partNote says what each part of the override holds.
-const partNote: Record<keyof OverrideParts, string> = {
-  clash: "各 Clash 客户端通用",
-  connaio: "仅 Connaio 支持，其中的规则排在前面",
-};
+const unquote = (s: string) => (s.length >= 2 && ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'")) ? s.slice(1, -1) : s);
 
+// parseOutline builds a Clash/Mihomo YAML table of contents with exact line and character offsets.
+function parseOutline(text: string): TocSection[] {
+  if (!text) return [];
+  const rawLines = text.split("\n");
+  const lines: { clean: string; line: number; offset: number; endOffset: number }[] = [];
+  let pos = 0;
+  for (let i = 0; i < rawLines.length; i++) {
+    const raw = rawLines[i];
+    const clean = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    lines.push({ clean, line: i, offset: pos, endOffset: pos + clean.length });
+    pos += raw.length + 1;
+  }
+
+  const nextContent = (from: number) => {
+    for (let j = from + 1; j < lines.length; j++) {
+      const t = lines[j].clean.trim();
+      if (t && !t.startsWith("#")) return j;
+    }
+    return -1;
+  };
+
+  // collect top-level keys (column 0, not comments/list items/document markers)
+  const topKeys: { idx: number; key: string; val: string }[] = [];
+  const topRe = /^((?:"[^"]+"|'[^']+'|[A-Za-z0-9_.\-$@]+))\s*:(?:\s*(.*))?$/;
+  for (let i = 0; i < lines.length; i++) {
+    const s = lines[i].clean;
+    if (!s || s[0] === " " || s[0] === "\t" || s[0] === "#" || s[0] === "-" || s === "---" || s === "...") continue;
+    const m = topRe.exec(s);
+    if (!m) continue;
+    const key = unquote(m[1]);
+    const val = (m[2] ?? "").replace(/\s+#.*$/, "").trim();
+    topKeys.push({ idx: i, key, val });
+  }
+
+  const sections: (TocSection & { _scalar?: boolean; _firstKey?: string })[] = [];
+  const namedSeq = new Set(["proxies", "proxy-groups", "listeners", "tunnels"]);
+  const mapChildren = new Set(["proxy-providers", "rule-providers", "sub-rules"]);
+  const countOnly = new Set(["rules", "hosts"]);
+  const nameInFlow = /\bname\s*:\s*(?:"([^"]+)"|'([^']+)'|([^,}#]+))/;
+  const nameInBlock = /^\s+name\s*:\s*(?:"([^"]+)"|'([^']+)'|([^#]+))/;
+
+  for (let k = 0; k < topKeys.length; k++) {
+    const { idx, key, val } = topKeys[k];
+    const endIdx = k + 1 < topKeys.length ? topKeys[k + 1].idx : lines.length;
+    const nj = nextContent(idx);
+    const nextClean = nj >= 0 && nj < endIdx ? lines[nj].clean : "";
+    const hasBlockBody = !!nextClean && (/^\s/.test(nextClean) || /^-\s/.test(nextClean) || nextClean === "-");
+    const isSection = hasBlockBody || val === "" || /^[&|>[{]/.test(val);
+    const cur = lines[idx];
+
+    if (!isSection) {
+      const prev = sections[sections.length - 1];
+      if (prev?._scalar) {
+        prev.count = (prev.count ?? 1) + 1;
+      } else {
+        sections.push({
+          id: `scalar:${idx}`,
+          label: sections.length === 0 ? "基本配置" : "其他配置",
+          line: cur.line,
+          offset: cur.offset,
+          endOffset: cur.endOffset,
+          count: 1,
+          children: [],
+          _scalar: true,
+          _firstKey: key,
+        });
+      }
+      continue;
+    }
+
+    const lower = key.toLowerCase();
+    const children: TocItem[] = [];
+    let count = 0;
+
+    if (namedSeq.has(lower)) {
+      let itemIndent = -1;
+      for (let j = idx + 1; j < endIdx; j++) {
+        const s = lines[j].clean;
+        const m = /^(\s*)-\s*(.*)$/.exec(s);
+        if (!m) continue;
+        const indent = m[1].length;
+        if (itemIndent < 0) itemIndent = indent;
+        if (indent !== itemIndent) continue;
+        count++;
+        let label = "";
+        const fm = nameInFlow.exec(m[2]);
+        if (fm) {
+          label = (fm[1] ?? fm[2] ?? fm[3] ?? "").trim();
+        } else {
+          for (let p = j + 1; p < endIdx; p++) {
+            const ps = lines[p].clean;
+            const trimmed = ps.trim();
+            if (!trimmed || trimmed.startsWith("#")) continue;
+            const lead = ps.length - ps.trimStart().length;
+            if (lead <= itemIndent) break;
+            const bm = nameInBlock.exec(ps);
+            if (bm) { label = (bm[1] ?? bm[2] ?? bm[3] ?? "").trim(); break; }
+          }
+        }
+        if (label) children.push({ label, line: lines[j].line, offset: lines[j].offset, endOffset: lines[j].endOffset });
+      }
+    } else if (mapChildren.has(lower)) {
+      let keyIndent = -1;
+      const childRe = /^(\s+)((?:"[^"]+"|'[^']+'|[^:\s#][^:#]*?))\s*:/;
+      for (let j = idx + 1; j < endIdx; j++) {
+        const s = lines[j].clean;
+        if (!s.trim() || s.trimStart().startsWith("#")) continue;
+        const m = childRe.exec(s);
+        if (!m) continue;
+        const indent = m[1].length;
+        if (keyIndent < 0) keyIndent = indent;
+        if (indent !== keyIndent) continue;
+        count++;
+        children.push({ label: unquote(m[2].trim()), line: lines[j].line, offset: lines[j].offset, endOffset: lines[j].endOffset });
+      }
+    } else if (countOnly.has(lower)) {
+      for (let j = idx + 1; j < endIdx; j++) {
+        const t = lines[j].clean.trim();
+        if (!t || t.startsWith("#")) continue;
+        if (lower === "rules" ? t.startsWith("-") : t.includes(":")) count++;
+      }
+    }
+
+    sections.push({
+      id: `${key}:${idx}`,
+      label: key,
+      line: cur.line,
+      offset: cur.offset,
+      endOffset: cur.endOffset,
+      count: count > 0 ? count : undefined,
+      children,
+    });
+  }
+
+  return sections.map((s) => {
+    if (s._scalar && s.count === 1 && s._firstKey) return { id: s.id, label: s._firstKey, line: s.line, offset: s.offset, endOffset: s.endOffset, children: [] };
+    return { id: s.id, label: s.label, line: s.line, offset: s.offset, endOffset: s.endOffset, count: s.count, children: s.children };
+  });
+}
+
+// lineOf returns the 0-based line number of character offset pos in text.
+function lineOf(text: string, pos: number) {
+  let line = 0;
+  for (let i = 0; i < pos && i < text.length; i++) if (text.charCodeAt(i) === 10) line++;
+  return line;
+}
+
+// Profiles lists subscriptions and local configs (click to view/edit, double-click to use),
+// with an interactive YAML outline, resource sets, and storage controls.
 export default function Profiles() {
   const [data, setData] = useState<ProfilesData>({ current: "", profiles: [] });
   const [sel, setSel] = useState("");
@@ -50,38 +171,123 @@ export default function Profiles() {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [link, setLink] = useState("");
-  // the override as two parts (ProfileService.OverrideParts), one shown at a time
-  const [parts, setParts] = useState<OverrideParts>({ clash: "", connaio: "" });
-  const [savedParts, setSavedParts] = useState<OverrideParts>({ clash: "", connaio: "" });
-  const [part, setPart] = useState<keyof OverrideParts>("clash");
-  const [field, setField] = useState("");
-  const [value, setValue] = useState("");
-  const [editing, setEditing] = useState<{ id: string; name: string; text: string; saved?: string } | null>(null);
+  const [saved, setSaved] = useState<{ id: string; text: string }>({ id: "", text: "" });
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [loadingContent, setLoadingContent] = useState(false);
+  const [showToc, setShowToc] = useState(true);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [activeLine, setActiveLine] = useState(0);
+  const [search, setSearch] = useState("");
+  const [matchIdx, setMatchIdx] = useState(-1);
   const [setting, setSetting] = useState<Profile | null>(null); // the profile whose 设置 sheet is open
   const [error, setError] = useState({ key: "", text: "" }); // a failed action's, shown by the part it belongs to
   const [armed, confirm] = useConfirm();
   const [resources, setResources] = useState<Resource[]>([]); // the config's proxy and rule sets
   const [updating, setUpdating] = useState(""); // the resource being fetched again
   const [showRes, setShowRes] = useState(false); // 资源 folded to its summary, so the page stays one window tall
-  const loadResources = () => CoreService.Resources().then((r) => setResources(r ?? []), () => setResources([]));
+  const editorRef = useRef<HTMLTextAreaElement>(null);
 
+  const loadResources = () => CoreService.Resources().then((r) => setResources(r ?? []), () => setResources([]));
   const load = useCallback(() => ProfileService.Profiles().then(setData), []);
-  const loadParts = () => ProfileService.OverrideParts().then((p) => { setParts(p); setSavedParts(p); });
-  const dirty = parts.clash !== savedParts.clash || parts.connaio !== savedParts.connaio;
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
+
   useEffect(() => {
     load();
-    loadParts();
     loadResources();
     // a provider's 一键导入 fills the add box: the user adds it
     const offer = (o: Offer | null) => { if (o) { setAdding(true); setLink(o.url); setName(o.name); } };
     ProfileService.Offered().then(offer);
-    // a setting changed from the tray or another page: shown, unless an edit here would be lost
-    const offs = [on("profiles", (d) => setData(d)), on("setting", () => { if (!dirtyRef.current) loadParts(); }),
-      on("offer", () => ProfileService.Offered().then(offer))];
+    const offs = [
+      on("profiles", (d) => { setData(d); loadResources(); }),
+      on("offer", () => ProfileService.Offered().then(offer)),
+    ];
     return () => offs.forEach((off) => off());
   }, [load]);
+
+  const list = data.profiles ?? [];
+  const selected = list.find((p) => p.id === sel);
+  const activeId = (selected?.id ?? "") || data.current || list[0]?.id || "";
+  const activeProfile = list.find((p) => p.id === activeId);
+  const activeUpdated = activeProfile?.updatedAt ?? 0;
+
+  useEffect(() => {
+    if (!activeId) { setSaved({ id: "", text: "" }); return; }
+    let cancelled = false;
+    setLoadingContent(true);
+    ProfileService.Content(activeId)
+      .then((text) => {
+        if (cancelled) return;
+        setSaved({ id: activeId, text });
+        setDrafts((d) => (d[activeId] === text ? (({ [activeId]: _, ...rest }) => rest)(d) : d));
+      })
+      .catch((e) => { if (!cancelled) setError({ key: "content", text: errText(e, "读取配置失败") }); })
+      .finally(() => { if (!cancelled) setLoadingContent(false); });
+    return () => { cancelled = true; };
+  }, [activeId, activeUpdated]);
+
+  const savedText = saved.id === activeId ? saved.text : "";
+  const text = activeId && activeId in drafts ? drafts[activeId] : savedText;
+  const dirty = !!activeId && activeId in drafts && drafts[activeId] !== savedText;
+
+  const setText = (next: string) => {
+    if (!activeId) return;
+    setDrafts((d) => {
+      if (next === savedText) {
+        if (!(activeId in d)) return d;
+        const n = { ...d };
+        delete n[activeId];
+        return n;
+      }
+      return { ...d, [activeId]: next };
+    });
+  };
+
+  const toc = useMemo(() => parseOutline(text), [text]);
+  const matches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q || !text) return [] as number[];
+    const lower = text.toLowerCase();
+    const out: number[] = [];
+    let from = 0;
+    while (out.length < 2000) {
+      const idx = lower.indexOf(q, from);
+      if (idx < 0) break;
+      out.push(idx);
+      from = idx + Math.max(1, q.length);
+    }
+    return out;
+  }, [text, search]);
+
+  useEffect(() => { setMatchIdx(-1); }, [search, activeId]);
+
+  const activeSectionId = useMemo(() => {
+    let cur = toc[0]?.id ?? "";
+    for (const s of toc) {
+      if (s.line <= activeLine) cur = s.id;
+      else break;
+    }
+    return cur;
+  }, [toc, activeLine]);
+
+  const jumpTo = (line: number, offset: number, endOffset: number) => {
+    const ta = editorRef.current;
+    if (!ta) return;
+    ta.focus();
+    ta.setSelectionRange(offset, endOffset);
+    const top = Math.max(0, line * LINE_H - 8);
+    ta.scrollTop = top;
+    requestAnimationFrame(() => { ta.scrollTop = top; });
+    setActiveLine(line);
+  };
+
+  const jumpMatch = (delta: number) => {
+    if (!matches.length) return;
+    const next = matchIdx < 0
+      ? (delta > 0 ? 0 : matches.length - 1)
+      : (matchIdx + delta + matches.length) % matches.length;
+    setMatchIdx(next);
+    const pos = matches[next];
+    jumpTo(lineOf(text, pos), pos, pos + search.trim().length);
+  };
 
   const run = (key: string, action: () => Promise<unknown>) => {
     setBusy(key);
@@ -95,43 +301,61 @@ export default function Profiles() {
     Clipboard.Text()
       .then((t) => { const s = t.trim(); if (/^https?:\/\/\S+$/.test(s)) setLink((l) => l || s); }).catch(() => {});
   };
-  // a field goes straight into the saved override, so it waits until the editor holds no unsaved edits
-  const canAdd = !!field.trim() && !dirty && !busy;
-  const addField = () => run("field", () => ProfileService.SetText(field, value).then(loadParts).then(() => { setField(""); setValue(""); }));
-  const list = data.profiles ?? [];
-  const selected = list.find((p) => p.id === sel);
   const use = (id: string) => !busy && id !== data.current && run("use", () => ProfileService.Select(id));
   const add = () => !busy && link && run("add", () => ProfileService.Add(name, link).then(() => { setName(""); setLink(""); setAdding(false); }));
+  const saveContent = () => {
+    if (!activeId || !dirty || busy) return;
+    const id = activeId, next = text;
+    run("content", () => ProfileService.SetContent(id, next).then(() => {
+      setSaved({ id, text: next });
+      setDrafts((d) => { const n = { ...d }; delete n[id]; return n; });
+      loadResources();
+    }));
+  };
+  const onEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      saveContent();
+      return;
+    }
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const ta = e.currentTarget;
+      const start = ta.selectionStart, end = ta.selectionEnd;
+      const next = text.slice(0, start) + "  " + text.slice(end);
+      setText(next);
+      requestAnimationFrame(() => { ta.selectionStart = ta.selectionEnd = start + 2; });
+    }
+  };
 
   return (
     <>
-
       <div className="group-title">配置列表</div>
       <div className="plist">
         <div className="plist-rows">
-        {list.length === 0 && !adding && <div className="plist-empty muted">还没有配置，从 URL 添加订阅或导入文件。</div>}
-        {list.map((p) => {
-          const used = p.usage ? p.usage.upload + p.usage.download : 0;
-          const total = p.usage?.total ?? 0;
-          return (
-            <div key={p.id} className={`plist-row ${p.id === sel ? "selected" : ""}`} onClick={() => setSel(p.id)} onDoubleClick={() => use(p.id)}>
-              <span className="plist-check">{p.id === data.current ? "✓" : ""}</span>
-              <div className="plist-main">
-                <div className="plist-name">{p.name}</div>
-                <div className="muted small">
-                  {p.url ? host(p.url) : "本地"} · 更新于 {ago(p.updatedAt)}{p.interval > 0 && ` · 每 ${p.interval} 小时自动更新`}
+          {list.length === 0 && !adding && <div className="plist-empty muted">还没有配置，从 URL 添加订阅或导入文件。</div>}
+          {list.map((p) => {
+            const used = p.usage ? p.usage.upload + p.usage.download : 0;
+            const total = p.usage?.total ?? 0;
+            return (
+              <div key={p.id} className={`plist-row ${p.id === activeId ? "selected" : ""}`} onClick={() => setSel(p.id)} onDoubleClick={() => use(p.id)}>
+                <span className="plist-check">{p.id === data.current ? "✓" : ""}</span>
+                <div className="plist-main">
+                  <div className="plist-name">{p.name}{p.id in drafts && <span className="muted small"> · 未保存</span>}</div>
+                  <div className="muted small">
+                    {p.url ? host(p.url) : "本地"} · 更新于 {ago(p.updatedAt)}{p.interval > 0 && ` · 每 ${p.interval} 小时自动更新`}
+                  </div>
                 </div>
+                {total > 0 && (
+                  <div className="plist-usage">
+                    <div className="small">{sizeText(used)} / {sizeText(total)}</div>
+                    <div className="plist-meter"><i style={{ width: `${Math.min(100, (used / total) * 100)}%` }} /></div>
+                    {(p.usage?.expire ?? 0) > 0 && <div className="muted small">{new Date(p.usage!.expire * 1000).toLocaleDateString()} 到期</div>}
+                  </div>
+                )}
               </div>
-              {total > 0 && (
-                <div className="plist-usage">
-                  <div className="small">{sizeText(used)} / {sizeText(total)}</div>
-                  <div className="plist-meter"><i style={{ width: `${Math.min(100, (used / total) * 100)}%` }} /></div>
-                  {(p.usage?.expire ?? 0) > 0 && <div className="muted small">{new Date(p.usage!.expire * 1000).toLocaleDateString()} 到期</div>}
-                </div>
-              )}
-            </div>
-          );
-        })}
+            );
+          })}
         </div>
         {adding && (
           <div className="plist-add">
@@ -143,42 +367,92 @@ export default function Profiles() {
         )}
         <div className="plist-tools">
           <button className="btn" title="从 URL 添加订阅" aria-label="从 URL 添加订阅" onClick={startAdding}>＋</button>
-          <button className={`btn ${armed === "remove" ? "armed" : ""}`} title="删除所选配置" disabled={!selected || !!busy}
-            onClick={() => selected && confirm("remove", () => run("remove", () => ProfileService.Remove(selected.id).then(() => setSel(""))))}>{armed === "remove" ? "确认删除" : "－"}</button>
-          <button className="btn" disabled={!selected?.url || !!busy} onClick={() => selected && run("update", () => ProfileService.Update(selected.id))}>{busy === "update" ? "更新中…" : "更新"}</button>
+          <button className={`btn ${armed === "remove" ? "armed" : ""}`} title="删除所选配置" disabled={!activeProfile || !!busy}
+            onClick={() => activeProfile && confirm("remove", () => run("remove", () => ProfileService.Remove(activeProfile.id).then(() => {
+              setSel("");
+              setDrafts((d) => { const n = { ...d }; delete n[activeProfile.id]; return n; });
+            })))}>{armed === "remove" ? "确认删除" : "－"}</button>
+          <button className="btn" disabled={!activeProfile?.url || !!busy} onClick={() => activeProfile && run("update", () => ProfileService.Update(activeProfile.id))}>{busy === "update" ? "更新中…" : "更新"}</button>
           <button className="btn" disabled={!list.some((p) => p.url) || !!busy} onClick={() => run("updateAll", () => ProfileService.UpdateAll())}>{busy === "updateAll" ? "更新中…" : "全部更新"}</button>
-          <button className="btn" disabled={!selected || !!busy} onClick={() => selected && ProfileService.Content(selected.id).then((text) => setEditing({ id: selected.id, name: selected.name, text, saved: text }))}>编辑</button>
-          <button className="btn" disabled={!selected || !!busy} onClick={() => selected && setSetting(selected)}>设置</button>
+          <button className="btn" disabled={!activeProfile || !!busy} onClick={() => activeProfile && setSetting(activeProfile)}>设置</button>
           <button className="btn" disabled={!!busy} onClick={() => run("import", () => ProfileService.ImportFile())}>导入</button>
           <span className="grow" />
-          <button className="btn" disabled={!selected || selected.id === data.current || !!busy} onClick={() => selected && use(selected.id)}>{busy === "use" ? "切换中…" : "使用"}</button>
+          <button className="btn" disabled={!activeProfile || activeProfile.id === data.current || !!busy} onClick={() => activeProfile && use(activeProfile.id)}>{busy === "use" ? "切换中…" : "使用"}</button>
         </div>
         {failed("add", "remove", "update", "updateAll", "use", "import")}
       </div>
 
-      <div className="group-title">覆写</div>
-      <div className="plist override-card">
-        <div className="plist-add">
-          <input className="field-input" list="override-fields" placeholder="字段，如 dns.enable" value={field} onChange={(e) => setField(e.target.value)} />
-          <datalist id="override-fields">{overrideFields.map((f) => <option key={f} value={f} />)}</datalist>
-          <input placeholder="值，如 true、7890、[a, b]" value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === "Enter" && canAdd && addField()} className="grow" />
-          <button className="btn" disabled={!canAdd} title={dirty ? "先保存或还原编辑框里的改动" : ""} onClick={addField}>{busy === "field" ? "添加中…" : "添加"}</button>
-        </div>
-        <div className="plist-tools override-tabs">
-          <Seg options={[["clash", "Clash"], ["connaio", "Connaio"]]} value={part} onChange={setPart} />
-          <span className="muted small">{partNote[part]}</span>
-        </div>
-        <textarea className="code override" rows={10} spellCheck={false} value={parts[part]} onChange={(e) => setParts({ ...parts, [part]: e.target.value })} />
-        <div className="plist-tools">
-          <button className="btn" disabled={dirty || !!busy} title={dirty ? "先保存或还原编辑框里的改动" : "合并 YAML 文件：同名项以导入为准，列表追加"} onClick={() => run("importOverride", () => ProfileService.ImportOverride().then(loadParts))}>导入</button>
-          <button className={`btn ${armed === "clear" ? "armed" : ""}`} disabled={!parts[part] || !!busy} onClick={() => confirm("clear", () => setParts({ ...parts, [part]: "" }))}>{armed === "clear" ? "确认清除" : "清除"}</button>
+      <div className="group-title">配置文件{activeProfile ? ` · ${activeProfile.name}` : ""}</div>
+      <div className="plist config-card">
+        <div className="plist-tools config-bar">
+          <button className={`btn ${showToc ? "on" : ""}`} disabled={!activeId} onClick={() => setShowToc((v) => !v)}>目录</button>
+          <input data-search className="dash-search config-search" placeholder="搜索内容" value={search} disabled={!activeId}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); jumpMatch(e.shiftKey ? -1 : 1); } }} />
+          {search.trim() && (
+            <span className="muted small config-hits">
+              {matches.length ? (matchIdx >= 0 ? `${matchIdx + 1}/${matches.length}` : `${matches.length} 处`) : "无匹配"}
+            </span>
+          )}
           <span className="grow" />
-          <button className="btn" disabled={!dirty || !!busy} onClick={() => setParts(savedParts)}>还原</button>
-          <button className="btn primary" disabled={!dirty || !!busy} onClick={() => run("override", () => ProfileService.SetOverrideParts(parts).then(loadParts))}>
-            {busy === "override" ? "应用中…" : "保存并应用"}
+          <button className="btn" disabled={!activeId || !!busy} onClick={() => run("format", () => ProfileService.Format(text).then(setText))}>格式化</button>
+          <button className="btn" disabled={!dirty || !!busy} onClick={() => activeId && setDrafts((d) => { const n = { ...d }; delete n[activeId]; return n; })}>还原</button>
+          <button className="btn primary" disabled={!dirty || !!busy} onClick={saveContent}>
+            {busy === "content" ? "应用中…" : "保存并应用"}
           </button>
         </div>
-        {failed("field", "override", "importOverride")}
+        {!activeId ? (
+          <div className="pane-empty muted">还没有配置</div>
+        ) : (
+          <div className="config-split">
+            {showToc && (
+              <aside className="config-toc" aria-label="配置目录">
+                {toc.length === 0 ? (
+                  <div className="muted small toc-empty">{loadingContent ? "加载中…" : "无目录项"}</div>
+                ) : toc.map((s) => {
+                  const open = !!expanded[s.id];
+                  const active = s.id === activeSectionId;
+                  return (
+                    <div key={s.id} className="toc-group">
+                      <div className={`toc-item ${active ? "active" : ""}`}>
+                        {s.children.length > 0 ? (
+                          <button type="button" className={`toc-caret ${open ? "open" : ""}`} aria-label={open ? "收起" : "展开"}
+                            onClick={() => setExpanded((e) => ({ ...e, [s.id]: !e[s.id] }))} />
+                        ) : <span className="toc-spacer" />}
+                        <button type="button" className="toc-btn" title={`${s.label}（第 ${s.line + 1} 行）`}
+                          onClick={() => jumpTo(s.line, s.offset, s.endOffset)}>
+                          <span className="toc-label">{s.label}</span>
+                          {s.count !== undefined && <span className="toc-count">{s.count}</span>}
+                        </button>
+                      </div>
+                      {open && s.children.length > 0 && (
+                        <div className="toc-children">
+                          {s.children.map((c, ci) => (
+                            <button key={`${s.id}:${ci}`} type="button" className={`toc-child ${activeLine === c.line ? "active" : ""}`}
+                              title={`${c.label}（第 ${c.line + 1} 行）`} onClick={() => jumpTo(c.line, c.offset, c.endOffset)}>
+                              {c.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </aside>
+            )}
+            <textarea
+              ref={editorRef}
+              className="code config-editor"
+              spellCheck={false}
+              wrap="off"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={onEditorKeyDown}
+              onScroll={(e) => setActiveLine(Math.floor((e.currentTarget.scrollTop + 14) / LINE_H))}
+            />
+          </div>
+        )}
+        {failed("content", "format")}
       </div>
 
       <div className="group-title">资源</div>
@@ -208,50 +482,22 @@ export default function Profiles() {
         {failed("res", "geo")}
       </div>
 
-      {editing && <ProfileEditor editing={editing} subscription={!!list.find((p) => p.id === editing.id)?.url} onClose={() => setEditing(null)} />}
       {setting && <ProfileSettings profile={setting} onClose={() => setSetting(null)} />}
 
       <div className="group-title">配置存储</div>
       <div className="plist">
         <div className="plist-row static">
-          <div className="plist-main"><div className="plist-name">数据目录</div><div className="muted small">配置、覆写与流量统计保存在本机</div></div>
+          <div className="plist-main"><div className="plist-name">数据目录</div></div>
           <button className="btn" onClick={() => SettingsService.OpenDataDir()}>{words.showInFiles}</button>
         </div>
         <div className="plist-row static">
-          <div className="plist-main"><div className="plist-name">备份与恢复</div><div className="muted small">含 VPN 密码，请妥善保管；恢复后自动重启</div></div>
+          <div className="plist-main"><div className="plist-name">备份与恢复</div></div>
           <button className="btn" disabled={!!busy} onClick={() => run("backup", () => SettingsService.ExportBackup())}>导出</button>
           <button className={`btn ${armed === "restore" ? "armed" : ""}`} disabled={!!busy} onClick={() => confirm("restore", () => run("backup", () => SettingsService.ImportBackup()))}>{armed === "restore" ? "确认覆盖当前配置" : "恢复"}</button>
         </div>
         {failed("backup")}
       </div>
     </>
-  );
-}
-
-// ProfileEditor edits a profile's YAML; edits not yet saved hold it open, and 取消 asks before it drops them.
-function ProfileEditor({ editing, subscription, onClose }: { editing: { id: string; name: string; text: string }; subscription: boolean; onClose: () => void }) {
-  const [text, setText] = useState(editing.text);
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
-  const [armed, confirm] = useConfirm();
-  const dirty = text !== editing.text;
-  const run = (key: string, action: () => Promise<unknown>) => {
-    setBusy(key);
-    setError("");
-    action().catch((e) => setError(errText(e, "操作失败"))).finally(() => setBusy(""));
-  };
-  return (
-    <Dialog title={`编辑 ${editing.name}`} sub={subscription && "这是订阅，下次更新时会被覆盖。"} locked={dirty || !!busy} onClose={onClose} foot={<>
-      <button className="btn" disabled={!!busy} onClick={() => run("format", () => ProfileService.Format(text).then(setText))}>格式化</button>
-      <span className="grow" />
-      {error && <span className="small error foot-error" role="alert">{error}</span>}
-      <button className={`btn ${armed ? "armed" : ""}`} onClick={() => (dirty ? confirm("drop", onClose) : onClose())}>{armed ? "确认放弃" : "取消"}</button>
-      <button className="btn primary" disabled={!!busy} onClick={() => run("content", () => ProfileService.SetContent(editing.id, text).then(onClose))}>
-        {busy === "content" ? "应用中…" : "完成"}
-      </button>
-    </>}>
-      <textarea className="code" rows={24} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} style={{ marginTop: 16 }} />
-    </Dialog>
   );
 }
 

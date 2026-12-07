@@ -3,16 +3,16 @@ import { CoreService, DeviceService } from "../bindings/github.com/ryanzhangtian
 import type { Device, LanInfo, Status } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import { errText, sizeText } from "./format";
 import { Seg, Switch } from "./Settings";
-import { usePoll } from "./hooks";
+import { anchorPos, useClickAway, usePoll } from "./hooks";
 
-function PolicyMenu({ device, policies, alignRight, onDone }: { device: Device; policies: string[]; alignRight: boolean; onDone: () => void }) {
+function PolicyMenu({ device, policies, style, onDone }: { device: Device; policies: string[]; style: React.CSSProperties; onDone: () => void }) {
   const [policy, setPolicy] = useState(device.policy || "DIRECT");
   const [permanent, setPermanent] = useState(!device.temporary && !!device.policy);
   const [error, setError] = useState("");
   // the menu closes once a change took; a failure stays in it, said
   const act = (p: Promise<unknown>) => { setError(""); p.then(onDone, (e) => setError(errText(e, "操作失败"))); };
   return (
-    <div className={`menu members detail ${alignRight ? "align-right" : ""}`} onClick={(e) => e.stopPropagation()}>
+    <div className="menu members detail" style={style} onClick={(e) => e.stopPropagation()}>
       <div className="detail-head">{device.ip}{device.mac && ` · ${device.mac}`} · {device.connections} 个连接</div>
       <div className="detail-row"><span>上传 {sizeText(device.upload)}</span><span>下载 {sizeText(device.download)}</span></div>
       <div className="detail-row" style={{ alignItems: "center" }}>
@@ -34,8 +34,7 @@ export default function Devices({ status }: { status: Status }) {
   const [lan, setLan] = useState<LanInfo | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   const [policies, setPolicies] = useState<string[]>([]);
-  const [open, setOpen] = useState("");
-  const [openRight, setOpenRight] = useState(false);
+  const [open, setOpen] = useState<{ ip: string; style: React.CSSProperties } | null>(null);
 
   const load = useCallback(() => {
     DeviceService.Lan().then(setLan);
@@ -44,46 +43,49 @@ export default function Devices({ status }: { status: Status }) {
 
   usePoll(load, 2000, status.running);
   useEffect(() => { if (status.running) CoreService.Policies().then((p) => setPolicies(p ?? [])); }, [status.running]);
+  useClickAway(!!open, () => setOpen(null));
+
+  const openDevice = open ? devices.find((d) => d.ip === open.ip) ?? null : null;
 
   return (
-    <>
-      <div className="group-title">局域网访问</div>
-      <div className="plist">
+    <div className="fill-page devices-page">
+      <section className="card pane-card devices-lan">
         <div className="plist-row static">
           <div className="plist-main">
             <div className="plist-name">允许局域网设备连接</div>
-            <div className="muted small">
-              {lan?.allowLan
-                ? <>在其他设备的 Wi-Fi 设置中把 HTTP 或 SOCKS5 代理设为 {(lan.addresses ?? []).join(" 或 ")} 端口 {lan.port}</>
-                : "局域网内的手机、电脑等可以通过本机代理上网"}
-            </div>
+            {lan?.allowLan && (
+              <div className="muted small">HTTP / SOCKS5 代理 {(lan.addresses ?? []).join(" / ")} 端口 {lan.port}</div>
+            )}
           </div>
           <Switch on={!!lan?.allowLan} disabled={!status.running} onChange={(on) => { if (lan) setLan({ ...lan, allowLan: on }); DeviceService.SetAllowLan(on).finally(load); }} />
         </div>
-      </div>
+      </section>
 
-      <div className="group-title">局域网设备</div>
-      {devices.length === 0 && (
-        <div className="plist">
-          <div className="plist-row static">
-            <div className="plist-main muted">{lan?.allowLan ? "还没有设备连接" : "未开启局域网访问"}</div>
-          </div>
+      <section className="card pane-card devices-list">
+        <div className="pane-card-head"><span className="tile-title groups">局域网设备</span></div>
+        <div className="pane-card-body">
+          {devices.length === 0 ? (
+            <div className="pane-empty muted">{lan?.allowLan ? "还没有设备连接" : "未开启局域网访问"}</div>
+          ) : (
+            <div className="tiles">
+              {devices.map((d) => (
+                <div key={d.ip} className="tile-wrap">
+                  <button className={`tile ${open?.ip === d.ip ? "selected" : ""}`}
+                    onClick={(e) => { e.stopPropagation(); setOpen(open?.ip === d.ip ? null : { ip: d.ip, style: anchorPos(e.currentTarget, 330) }); }}>
+                    <span className="kind">{d.ip}{d.connections > 0 ? ` · ${d.connections} 个连接` : " · 离线"}</span>
+                    <span className="name">{d.name || d.mac || "未知设备"}</span>
+                    <span className="foot">{d.policy ? `全部走 ${d.policy}${d.temporary ? "（临时）" : ""}` : sizeText(d.upload + d.download)}</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
+      </section>
+
+      {open && openDevice && (
+        <PolicyMenu device={openDevice} policies={policies} style={open.style} onDone={() => { setOpen(null); load(); }} />
       )}
-      <div className="tiles">
-        {devices.map((d) => (
-          <div key={d.ip} className="tile-wrap">
-            <button className={`tile ${open === d.ip ? "selected" : ""}`} onClick={(e) => { setOpenRight(e.currentTarget.getBoundingClientRect().left + 330 > window.innerWidth); setOpen(open === d.ip ? "" : d.ip); }}>
-              <span className="kind">{d.ip}{d.connections > 0 ? ` · ${d.connections} 个连接` : " · 离线"}</span>
-              <span className="name">{d.name || d.mac || "未知设备"}</span>
-              <span className="foot">{d.policy ? `全部走 ${d.policy}${d.temporary ? "（临时）" : ""}` : sizeText(d.upload + d.download)}</span>
-            </button>
-            {open === d.ip && (
-              <PolicyMenu device={d} policies={policies} alignRight={openRight} onDone={() => { setOpen(""); load(); }} />
-            )}
-          </div>
-        ))}
-      </div>
-    </>
+    </div>
   );
 }

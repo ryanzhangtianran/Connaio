@@ -4,14 +4,14 @@ import type { Group, Proxy, Status } from "../bindings/github.com/ryanzhangtianr
 import ProxyDialog from "./ProxyDialog";
 import ProxyDiagnose from "./ProxyDiagnose";
 import GroupDialog from "./GroupDialog";
-import { on, useClickAway, useConfirm } from "./hooks";
+import { anchorPos, on, useClickAway, useConfirm } from "./hooks";
 import { errText } from "./format";
 import { AddTile, Seg } from "./Settings";
 
 const modes = [
-  { key: "direct", label: "直接连接", hint: "所有请求直接发往目标。" },
-  { key: "global", label: "全局代理", hint: "所有请求经 GLOBAL 中选中的代理。" },
-  { key: "rule", label: "规则判定", hint: "按规则判定每个请求的去向。" },
+  { key: "direct", label: "直接连接" },
+  { key: "global", label: "全局代理" },
+  { key: "rule", label: "规则判定" },
 ];
 const builtin = new Set(["Direct", "Reject", "RejectDrop", "Compatible", "Pass", "Dns"]);
 let lastTested = 0; // when the page last probed every node on open; not again within 5 minutes
@@ -48,8 +48,7 @@ export default function Proxies({ status }: { status: Status }) {
   const [editingGroup, setEditingGroup] = useState<Record<string, any> | null>(null);
   const [diagnose, setDiagnose] = useState("");
   const [pending, setPending] = useState<Set<string>>(new Set()); // nodes being tested
-  const [open, setOpen] = useState(""); // group whose members are shown
-  const [openRight, setOpenRight] = useState(false); // align member menu to tile's right edge near viewport edge
+  const [open, setOpen] = useState<{ name: string; style: React.CSSProperties } | null>(null); // group whose members are shown
   const [menu, setMenu] = useState<Menu | null>(null);
   const [hideDead, setHideDead] = useState(false); // leave out nodes whose last test failed
   const [dead, setDead] = useState<Set<string>>(new Set()); // nodes whose own test just failed: 超时, not blank
@@ -77,7 +76,7 @@ export default function Proxies({ status }: { status: Status }) {
     return on("mode", (d) => setMode(d));
   }, [status.running, load]);
 
-  useClickAway(!!menu || !!open, () => { setMenu(null); setOpen(""); });
+  useClickAway(!!menu || !!open, () => { setMenu(null); setOpen(null); });
 
   const nodes = nodesOf(groups);
   const shownNodes = hideDead ? nodes.filter((p) => p.delay > 0 || pending.has(p.name)) : nodes;
@@ -113,69 +112,79 @@ export default function Proxies({ status }: { status: Status }) {
     setMenu({ x, y, ...menu });
   };
 
-  const hint = modes.find((m) => m.key === mode)?.hint;
   const editGroup = (name: string) => ProfileService.Group(name).then(setEditingGroup);
 
+  const openGroup = open ? shownGroups.find((g) => g.name === open.name) ?? null : null;
+
   return (
-    <>
+    <div className="fill-page proxies-page">
       <Seg className="big-seg" options={modes.map((m) => [m.key, m.label] as const)} value={mode} onChange={choose} disabled={!status.running} />
-      {hint && <div className="hint">{hint}</div>}
 
-      <div className="tile-head">
-        <span className="tile-title proxies">代理</span>
-        <span className="grow" />
-        <button className={`btn small-btn ${hideDead ? "on" : ""}`} onClick={() => setHideDead(!hideDead)}>{hideDead ? "显示超时" : "隐藏超时"}</button>
-        <button className="btn small-btn" disabled={testing || !status.running} onClick={testAll}>{testing ? "测试中…" : "测试全部"}</button>
-      </div>
-      <div className="tiles">
-        {shownNodes.map((p) => {
-          const selected = mode === "global" && global?.now === p.name;
-          return (
-            <button key={p.name} className={`tile ${selected ? "selected" : ""}`} title={mode === "global" ? "点击测速并设为全局代理；右键更多操作" : "点击测速；右键更多操作"}
-              onClick={() => { testOne(p.name); if (mode === "global") select("GLOBAL", p.name); }}
-              onContextMenu={(e) => contextMenu(e, { name: p.name, kind: "proxy", target: p.name })}>
-              <span className="kind">{p.type}</span>
-              <span className="name">{p.name}</span>
-              <span className={`foot ${pending.has(p.name) ? "" : p.delay > 0 ? delayClass(p.delay) : dead.has(p.name) ? "delay-bad" : ""}`} title={bandwidth[p.name]}>
-                {pending.has(p.name) ? "测试中" : bandwidth[p.name] ?? (p.delay > 0 ? `${p.delay} ms` : dead.has(p.name) ? "超时" : "")}
-              </span>
-            </button>
-          );
-        })}
-        <AddTile label="添加代理" empty={nodes.length === 0} disabled={!status.running} onClick={() => setDialog("proxy")} />
-        {!loaded && status.running && <div className="muted tiles-empty">加载中…</div>}
-      </div>
-
-      <div className="tile-head">
-        <span className="tile-title groups">策略组</span>
-      </div>
-      <div className="tiles">
-        {shownGroups.map((g) => (
-          <div key={g.name} className="tile-wrap">
-            <button className={`tile ${open === g.name ? "selected" : ""}`} onClick={(e) => { e.stopPropagation(); setMenu(null); setOpenRight(e.currentTarget.getBoundingClientRect().left + 260 > window.innerWidth); setOpen(open === g.name ? "" : g.name); }}
-              onContextMenu={(e) => contextMenu(e, { name: g.now, kind: "group", target: g.name })}>
-              <span className="kind">{groupTypes[g.type] ?? g.type}</span>
-              <span className="name">{g.name}</span>
-              <span className="foot">{g.now}</span>
-            </button>
-            {open === g.name && (
-              <div className={`menu members ${openRight ? "align-right" : ""}`} onClick={(e) => e.stopPropagation()}>
-                {(g.all ?? []).map((p) => (
-                  <button key={p.name} disabled={g.type !== "Selector"} className={p.name === g.now ? "current" : ""}
-                    onClick={() => { select(g.name, p.name); setOpen(""); }}>
-                    <span>{p.name === g.now ? "✓ " : ""}{p.name}</span>
-                    <span className={delayClass(p.delay)}>{p.delay > 0 ? `${p.delay} ms` : ""}</span>
-                  </button>
-                ))}
-                <button onClick={() => { setOpen(""); setTesting(true); CoreService.TestGroup(g.name).finally(() => { setTesting(false); load(); }); }}>测试此组</button>
-                <button onClick={() => { setOpen(""); editGroup(g.name); }}>编辑此策略组</button>
-                <button className={`danger ${armed === g.name ? "armed" : ""}`} onClick={() => confirm(g.name, () => ProfileService.RemoveGroup(g.name).then(load))}>{armed === g.name ? "确认删除" : "删除此策略组"}</button>
-              </div>
-            )}
+      <section className="card pane-card proxies-nodes">
+        <div className="pane-card-head">
+          <span className="tile-title proxies">代理</span>
+          <span className="grow" />
+          <button className={`btn small-btn ${hideDead ? "on" : ""}`} onClick={() => setHideDead(!hideDead)}>{hideDead ? "显示超时" : "隐藏超时"}</button>
+          <button className="btn small-btn" disabled={testing || !status.running} onClick={testAll}>{testing ? "测试中…" : "测试全部"}</button>
+        </div>
+        <div className="pane-card-body">
+          <div className="tiles">
+            {shownNodes.map((p) => {
+              const selected = mode === "global" && global?.now === p.name;
+              return (
+                <button key={p.name} className={`tile ${selected ? "selected" : ""}`} title={mode === "global" ? "点击测速并设为全局代理；右键更多操作" : "点击测速；右键更多操作"}
+                  onClick={() => { testOne(p.name); if (mode === "global") select("GLOBAL", p.name); }}
+                  onContextMenu={(e) => contextMenu(e, { name: p.name, kind: "proxy", target: p.name })}>
+                  <span className="kind">{p.type}</span>
+                  <span className="name">{p.name}</span>
+                  <span className={`foot ${pending.has(p.name) ? "" : p.delay > 0 ? delayClass(p.delay) : dead.has(p.name) ? "delay-bad" : ""}`} title={bandwidth[p.name]}>
+                    {pending.has(p.name) ? "测试中" : bandwidth[p.name] ?? (p.delay > 0 ? `${p.delay} ms` : dead.has(p.name) ? "超时" : "")}
+                  </span>
+                </button>
+              );
+            })}
+            <AddTile label="添加代理" empty={nodes.length === 0} disabled={!status.running} onClick={() => setDialog("proxy")} />
+            {!loaded && status.running && <div className="muted tiles-empty">加载中…</div>}
           </div>
-        ))}
-        <AddTile label="添加策略组" empty={shownGroups.length === 0} disabled={!status.running} onClick={() => setDialog("group")} />
-      </div>
+        </div>
+      </section>
+
+      <section className="card pane-card proxies-groups">
+        <div className="pane-card-head">
+          <span className="tile-title groups">策略组</span>
+        </div>
+        <div className="pane-card-body">
+          <div className="tiles">
+            {shownGroups.map((g) => (
+              <div key={g.name} className="tile-wrap">
+                <button className={`tile ${open?.name === g.name ? "selected" : ""}`}
+                  onClick={(e) => { e.stopPropagation(); setMenu(null); setOpen(open?.name === g.name ? null : { name: g.name, style: anchorPos(e.currentTarget, 260) }); }}
+                  onContextMenu={(e) => contextMenu(e, { name: g.now, kind: "group", target: g.name })}>
+                  <span className="kind">{groupTypes[g.type] ?? g.type}</span>
+                  <span className="name">{g.name}</span>
+                  <span className="foot">{g.now}</span>
+                </button>
+              </div>
+            ))}
+            <AddTile label="添加策略组" empty={shownGroups.length === 0} disabled={!status.running} onClick={() => setDialog("group")} />
+          </div>
+        </div>
+      </section>
+
+      {open && openGroup && (
+        <div className="menu members" style={open.style} onClick={(e) => e.stopPropagation()}>
+          {(openGroup.all ?? []).map((p) => (
+            <button key={p.name} disabled={openGroup.type !== "Selector"} className={p.name === openGroup.now ? "current" : ""}
+              onClick={() => { select(openGroup.name, p.name); setOpen(null); }}>
+              <span>{p.name === openGroup.now ? "✓ " : ""}{p.name}</span>
+              <span className={delayClass(p.delay)}>{p.delay > 0 ? `${p.delay} ms` : ""}</span>
+            </button>
+          ))}
+          <button onClick={() => { setOpen(null); setTesting(true); CoreService.TestGroup(openGroup.name).finally(() => { setTesting(false); load(); }); }}>测试此组</button>
+          <button onClick={() => { setOpen(null); editGroup(openGroup.name); }}>编辑此策略组</button>
+          <button className={`danger ${armed === openGroup.name ? "armed" : ""}`} onClick={() => confirm(openGroup.name, () => { setOpen(null); ProfileService.RemoveGroup(openGroup.name).then(load); })}>{armed === openGroup.name ? "确认删除" : "删除此策略组"}</button>
+        </div>
+      )}
 
       {menu && (
         <div className="menu" style={{ position: "fixed", left: menu.x, top: menu.y }}>
@@ -195,6 +204,6 @@ export default function Proxies({ status }: { status: Status }) {
       {editing && <ProxyDialog groups={[]} editing={editing} onClose={() => { setEditing(null); load(); }} />}
       {dialog === "group" && <GroupDialog onClose={() => { setDialog(""); load(); }} />}
       {editingGroup && <GroupDialog editing={editingGroup} onClose={() => { setEditingGroup(null); load(); }} />}
-    </>
+    </div>
   );
 }

@@ -547,14 +547,15 @@ function HealthCard() {
       <div className="health-rows">
         {items.length === 0 && <div className="muted small">检查中…</div>}
         {items.map((i) => {
-          const detail = notes[i.id] ?? `${i.found ? "发现问题：" : ""}${i.detail}${i.reboot ? "，重启后生效" : ""}`;
+          const check = isCheck(i);
+          const detail = notes[i.id] ?? (check ? `${i.found ? "发现问题：" : ""}${i.detail}${i.reboot ? "，重启后生效" : ""}` : "");
           return (
             <div key={i.id} className="tool-row">
-              <span className="tool-title">{i.title}</span>
-              <span className={`tool-detail ${i.found && !notes[i.id] ? "delay-bad" : "muted"}`} title={detail}>{detail}</span>
+              <span className="tool-title" title={!check ? i.detail : undefined}>{i.title}</span>
+              {detail && <span className={`tool-detail ${i.found && !notes[i.id] ? "delay-bad" : "muted"}`} title={detail}>{detail}</span>}
               <span className="tool-action">
-                {i.fix && (i.found || !isCheck(i)) ? <button className="btn" disabled={!!busy} onClick={() => fix(i.id)}>{busy === i.id ? "处理中…" : i.fix}</button>
-                  : isCheck(i) ? <span className="delay-good">正常</span> : null}
+                {i.fix && (i.found || !check) ? <button className="btn" disabled={!!busy} onClick={() => fix(i.id)}>{busy === i.id ? "处理中…" : i.fix}</button>
+                  : check ? <span className="delay-good">正常</span> : null}
               </span>
             </div>
           );
@@ -613,7 +614,7 @@ export default function Activity({ status, activity, sysProxy, enhanced, rooted,
   usePoll(loadLan, 10_000, status.running); // allow-lan and the port can change from the devices page or the tray
 
   if (!status.running) {
-    return status.error ? null : <div className="card"><div className="muted">内核启动中…</div></div>; // stopped: App's banner says why
+    return status.error ? null : <div className="card fill-empty"><div className="muted">内核启动中…</div></div>; // stopped: App's banner says why
   }
 
   const tunSub = !rooted ? "需先在「通用」中授予 root 权限" : enhanced === "tun" ? "TUN 接管全部流量" : enhanced === "process-tun" ? `${words.partial}运行中` : "已关闭";

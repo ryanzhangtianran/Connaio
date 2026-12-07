@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Events } from "@wailsio/runtime";
 
 // on subscribes to an event the Go side declares (application.RegisterEvent), so a misspelt name
@@ -131,4 +131,14 @@ export function useWholeRows<T extends HTMLElement>() {
     return () => ro.disconnect();
   }, []);
   return ref;
+}
+
+// anchorPos places a fixed popover beside el, clamped to the viewport and flipping upward near the bottom.
+export function anchorPos(el: HTMLElement, width: number, maxHeight = 320): CSSProperties {
+  const r = el.getBoundingClientRect();
+  const left = Math.min(r.left, Math.max(8, window.innerWidth - width - 8));
+  const up = r.bottom + maxHeight > window.innerHeight - 12 && r.top > window.innerHeight - r.bottom;
+  return up
+    ? { position: "fixed", left, bottom: window.innerHeight - r.top + 4, top: "auto", marginTop: 0 }
+    : { position: "fixed", left, top: r.bottom + 4, marginTop: 0 };
 }

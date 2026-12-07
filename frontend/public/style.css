@@ -77,8 +77,17 @@ button { font: inherit; color: inherit; }
 }
 .sidebar-nav { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .sidebar-nav::-webkit-scrollbar { display: none; }
-.sidebar-foot { flex: none; display: flex; flex-direction: column; gap: 6px; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--line); }
-.sidebar-foot .pill { width: 100%; min-width: 0; justify-content: flex-start; padding: 5px 10px; border-radius: 8px; }
+.sidebar-foot { flex: none; padding-top: 8px; margin-top: 6px; border-top: 1px solid var(--line); }
+.events-trigger {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px;
+  border: 0; border-radius: 8px; background: none; color: var(--text-2);
+  font-size: 12px; font-weight: 500; text-align: left; white-space: nowrap;
+  --wails-draggable: no-drag;
+}
+.events-trigger:hover { background: var(--hover); color: var(--text); }
+.events-trigger.active { background: var(--active); color: var(--text); }
+.events-trigger .dot { width: 6px; height: 6px; }
+.dot.err { background: var(--bad); }
 .sidebar .item {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; margin-bottom: 4px;
   border: 0; border-radius: 8px; background: none; text-align: left; font-size: 14px; font-weight: 400; white-space: nowrap;
@@ -101,7 +110,7 @@ button { font: inherit; color: inherit; }
 .dot.on { background: var(--good); }
 .dot.warn { background: var(--warn); }
 .dot.part { background: var(--warn); } /* partial enhancement: orange, as on the tray icon */
-.menu.events-menu { position: fixed; left: calc(var(--sidebar-w) + var(--gap) + 8px); bottom: var(--gap); right: auto; top: auto; margin-top: 0; width: min(380px, calc(100vw - var(--sidebar-w) - 36px)); max-height: 420px; overflow: auto; padding: 12px 16px; border-radius: 14px; }
+.menu.events-menu { position: fixed; z-index: 30; left: calc(var(--sidebar-w) + var(--gap) + 8px); bottom: var(--gap); right: auto; top: auto; margin-top: 0; width: min(380px, calc(100vw - var(--sidebar-w) - 36px)); max-height: 420px; overflow: auto; padding: 12px 16px; border-radius: 14px; }
 .events-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 13px; color: var(--text-2); }
 .events-head .link, .events-head .link:hover { display: inline; width: auto; border: 0; background: none; padding: 0; font-size: 12px; color: var(--accent); }
 .event-row { padding: 8px 0; user-select: text; -webkit-user-select: text; }
@@ -111,12 +120,41 @@ button { font: inherit; color: inherit; }
 .event-text { margin-top: 3px; font-size: 13px; line-height: 1.45; word-break: break-word; }
 .events { position: relative; --wails-draggable: no-drag; }
 .pill .dot { width: 6px; height: 6px; }
-.page { flex: 1; overflow: auto; padding: var(--gap); scrollbar-width: none; } /* flush with the sidebar on top, bottom and sides; hidden scrollbar prevents width shifts when content overflows */
-.page::-webkit-scrollbar { display: none; }
-/* full-height pages end level with the sidebar; the margin takes back .page's bottom padding, which would scroll them */
-.activity, .dash, .rules-page, .profiles-page, .logs-card { height: calc(100vh - var(--chrome)); }
-.hint { margin-top: 10px; max-width: 640px; font-size: 12px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
-.hint:first-child { margin-top: 0; } /* a page that opens with its hint starts it where other pages start their first card */
+.page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: var(--gap); } /* flush with the sidebar on top, bottom and sides; every page fills the viewport and scrolls inside its cards */
+/* every page fills the window flush with the sidebar */
+.activity, .dash, .rules-page, .profiles-page, .processes-page, .logs-card, .fill-page, .settings-scroll-card { flex: 1; min-height: 0; }
+.fill-empty { flex: 1; min-height: 0; display: grid; place-items: center; }
+
+/* full-height multi-card pages (策略, 反向, VPN, 设备): pinned card headers with internal scroll */
+.fill-page { display: flex; flex-direction: column; gap: var(--gap); }
+.fill-page > .big-seg { flex: none; }
+.pane-card { display: flex; flex-direction: column; padding: 0; }
+.pane-card-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.pane-card-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 14px 16px; }
+.pane-card-body > .pane-empty { height: 100%; display: grid; place-items: center; }
+.proxies-nodes { flex: 1.3; min-height: 0; }
+.proxies-groups { flex: 1; min-height: 0; }
+.tunnels-list { flex: 0 1 auto; max-height: 36%; min-height: 152px; }
+.tunnels-live { flex: 1; min-height: 0; }
+.vpn-list { flex: 1; min-height: 0; }
+.vpn-test { flex: 0 1 auto; max-height: 40%; }
+.vpn-test-form { flex: none; margin-top: 0; padding: 12px 16px; }
+.vpn-test-results { padding-top: 0; }
+.devices-lan { flex: none; }
+.devices-list { flex: 1; min-height: 0; }
+
+/* single-card settings pages (DNS, 通用, 关于): full height, scrolling cleanly inside the card */
+.settings-scroll-card { display: flex; flex-direction: column; padding: 0; }
+.settings-scroll-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 14px 18px; }
+.settings-scroll-body .settings-card { padding: 0; margin: 0; background: none; border: 0; box-shadow: none; overflow: visible; border-radius: 0; }
+.settings-scroll-body .settings-card + .settings-card { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.settings-scroll-body .settings-card > .section-title { margin: 0 0 6px; font-size: 12px; color: var(--text-2); }
+.settings-scroll-body .setting-row { padding: 9px 0; }
+.settings-scroll-body .section-title + .setting-row,
+.settings-scroll-body .settings-card > .setting-row:first-child { border-top: 0; }
+.dns-page .settings-scroll-body .settings-card + .settings-card { margin-top: 10px; padding-top: 10px; }
+.dns-page .settings-scroll-body .setting-row { padding: 7px 0; min-height: 36px; }
+.dns-page .fold-body .list-items { max-height: 220px; overflow-y: auto; }
 
 .menu { position: absolute; z-index: 10; margin-top: 4px; padding: 4px; border-radius: 10px; background: var(--card); backdrop-filter: blur(30px); box-shadow: 0 8px 30px rgba(0,0,0,.18); border: 1px solid var(--line); }
 .menu button { display: flex; justify-content: space-between; gap: 16px; width: 100%; padding: 6px 12px; border: 0; border-radius: 6px; background: none; text-align: left; font-size: 13px; }
@@ -222,7 +260,7 @@ select { font: inherit; color: var(--text); background: var(--card); border: 1px
 .log.warning .lvl { color: var(--warn); }
 .log.error .lvl { color: var(--bad); }
 .logs-empty { padding: 12px 0; font-family: var(--sans); }
-.core-down { display: flex; align-items: center; gap: 8px; margin-bottom: var(--gap); }
+.core-down { flex: none; display: flex; align-items: center; gap: 8px; margin-bottom: var(--gap); }
 tr.muted td { color: var(--text-2); text-decoration: line-through; }
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .section-title { font-weight: 600; margin: 16px 0 6px; }
@@ -305,7 +343,6 @@ tr.muted td { color: var(--text-2); text-decoration: line-through; }
 .swatches input[type=color] { background: conic-gradient(#ff453a, #ff9f0a, #ffd60a, #30d158, #40c8e0, #0a84ff, #bf5af2, #ff453a); } /* 自定义: the colour well hidden under a wheel */
 .swatches input::-webkit-color-swatch-wrapper { padding: 0; }
 .swatches input::-webkit-color-swatch { border: 0; opacity: 0; }
-.sidebar { overflow-y: auto; } /* short windows scroll the settings group into view */
 
 /* dashboard */
 .dash { display: flex; flex-direction: column; }
@@ -340,8 +377,11 @@ tr.muted td { color: var(--text-2); text-decoration: line-through; }
 .pl-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .pl-label { font-size: 11px; color: var(--text-2); white-space: nowrap; }
 .pl-value { font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.live-routes { display: flex; flex-direction: column; gap: 12px; }
-.live-card { padding: 16px 18px; }
+.live-routes { display: flex; flex-direction: column; }
+.live-item { padding: 14px 0; }
+.live-item:first-child { padding-top: 0; }
+.live-item:last-child { padding-bottom: 0; }
+.live-item + .live-item { border-top: 1px solid var(--line); }
 .live-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .live-head > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-head .chip { flex: none; }
@@ -398,7 +438,8 @@ tr.muted td { color: var(--text-2); text-decoration: line-through; }
 .grouped .settings-card > .section-title { margin: 14px 4px 8px; }
 /* the page's first heading starts where other pages start their first card */
 .page > :is(.grouped:first-child, .core-down + .grouped) > :is(.settings-card:first-child > .section-title:first-child, .group-title:first-child),
-.page > :is(.group-title:first-child, .core-down + .group-title) { margin-top: 0; } /* the page's first, not a block further down (增强's 路由排除) */
+.page > :is(.group-title:first-child, .core-down + .group-title, .tile-head:first-child, .core-down + .tile-head),
+.processes-page > .group-title:first-child { margin-top: 0; } /* the page's first, not a block further down (增强's 路由排除) */
 .grouped .settings-card:first-child > .setting-row:first-child { margin-top: 16px; }
 .grouped .setting-row { padding: 10px 16px; background: var(--card); } /* 通用 fits one window at the smallest size */
 .grouped .section-title + .setting-row, .grouped .settings-card > .setting-row:first-child { border-top: 0; border-top-left-radius: 12px; border-top-right-radius: 12px; }
@@ -438,7 +479,6 @@ tr.muted td { color: var(--text-2); text-decoration: line-through; }
 .plist-tools { display: flex; align-items: center; gap: 6px; padding: 8px 16px; } /* inset as the rows above it */
 .plist-tools .btn { height: 24px; padding: 0 10px; font-size: 12px; }
 .plist-error { padding: 6px 16px; border-top: 1px solid var(--line); } /* a failed action, under the toolbar that ran it */
-.plist textarea.override { margin: 0; border: 0; border-radius: 0; background: none; padding: 12px 16px; }
 
 /* form sheets (add proxy): grouped rows, label left and control right, in two columns */
 .sheet.wide { width: min(820px, calc(100vw - 40px)); }
@@ -497,9 +537,6 @@ tr.muted td.rule-actions { text-decoration: none; }
 }
 .fold-row[open] > .fold-head .fold-meta::after { transform: rotate(45deg); }
 .fold-body { margin-top: 10px; }
-.dns-page { display: flex; flex-direction: column; gap: clamp(8px, 1.4vh, 14px); }
-.dns-page .settings-card > .section-title { margin: 0 4px 6px; }
-.dns-page .setting-row { padding: 8px 16px; min-height: 38px; }
 .list-items { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .list-item { display: flex; align-items: center; gap: 16px; padding: 6px 6px 6px 12px; }
 .list-item + .list-item, .list-item + .list-add { border-top: 1px solid var(--line); }
@@ -544,14 +581,64 @@ tr.muted td.rule-actions { text-decoration: none; }
 .rules-card .table th { position: sticky; top: 0; z-index: 1; background: var(--card); }
 .rules-card .table :is(th, td):first-child { padding-left: 0; } /* the numbers under 共 N 条, the actions ending under 增加规则 */
 .rules-card .table :is(th, td):last-child { padding-right: 0; }
-/* profiles: one window high; the override editor takes the height the other groups leave and scrolls inside */
-/* 配置 is one window tall: the override takes what the rest leaves, 资源 folded to one row unless
-   opened, long lists scrolling in place, so the override keeps room even in the smallest window */
-.profiles-page { display: flex; flex-direction: column; }
-.profiles-page .plist-rows { max-height: 170px; overflow: auto; } /* three profiles, or rule sets, then it scrolls */
-.resource-rows { border-top: 1px solid var(--line); }
-.profiles-page .override-card { flex: 1; min-height: 200px; display: flex; flex-direction: column; }
-.profiles-page .override-card textarea.override { flex: 1; min-height: 0; resize: none; overflow: auto; }
+/* 配置 is one window tall: the config editor with its YAML outline takes what the rest leaves,
+   long lists scrolling in place so the page stays flush with the sidebar */
+.profiles-page { display: flex; flex-direction: column; overflow: hidden; }
+.profiles-page > :not(.config-card) { flex: none; }
+.profiles-page .plist-rows { max-height: clamp(88px, 16vh, 156px); overflow-y: auto; }
+.resource-rows { max-height: clamp(80px, 15vh, 144px); overflow-y: auto; border-top: 1px solid var(--line); }
+.profiles-page .config-card { flex: 1; min-height: 160px; display: flex; flex-direction: column; }
+.config-bar { flex: none; border-top: 0; border-bottom: 1px solid var(--line); }
+.config-search { flex: 0 1 180px; min-width: 96px; height: 24px; font-size: 12px; }
+.config-hits { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.config-split { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.config-toc {
+  width: 176px; flex: none; overflow-y: auto; scrollbar-gutter: stable; padding: 8px 6px;
+  border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 1px;
+}
+.toc-empty { padding: 8px; }
+.toc-group { display: flex; flex-direction: column; }
+.toc-item { display: flex; align-items: center; gap: 2px; border-radius: 6px; min-width: 0; }
+.toc-item:hover { background: var(--hover); }
+.toc-item.active { background: var(--active); }
+.toc-item.active .toc-label { font-weight: 600; color: var(--accent); }
+.toc-caret {
+  width: 18px; height: 22px; flex: none; border: 0; background: none; padding: 0;
+  display: grid; place-items: center; cursor: pointer;
+}
+.toc-caret::before {
+  content: ""; border: 3.5px solid transparent; border-left: 4.5px solid var(--text-2);
+  margin-left: 3px; transition: transform 0.12s;
+}
+.toc-caret.open::before { transform: rotate(90deg); margin-left: 0; margin-top: 3px; }
+.toc-spacer { width: 12px; flex: none; }
+.toc-btn {
+  flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  border: 0; background: none; padding: 4px 6px 4px 2px; text-align: left; font-size: 12px; cursor: pointer;
+}
+.toc-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toc-count { flex: none; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.toc-children { display: flex; flex-direction: column; gap: 1px; padding-left: 18px; margin: 1px 0 3px; }
+.toc-child {
+  border: 0; background: none; border-radius: 5px; padding: 3px 6px; text-align: left;
+  font-size: 11px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+}
+.toc-child:hover { background: var(--hover); color: var(--text); }
+.toc-child.active { background: var(--active); color: var(--accent); font-weight: 600; }
+.config-card textarea.config-editor {
+  flex: 1; min-width: 0; min-height: 0; margin: 0; border: 0; border-radius: 0; background: none;
+  padding: 10px 14px; font: 12px/20px var(--mono); white-space: pre; resize: none; overflow: auto;
+  tab-size: 2;
+}
+.config-card textarea.config-editor:focus { outline: none; }
+/* 增强: one window high; the app list is a card flush with the bottom of the sidebar and scrolls inside */
+.processes-page { display: flex; flex-direction: column; overflow: hidden; }
+.processes-page > :not(.processes-card) { flex: none; }
+.processes-page .fold-body .list-items { max-height: 160px; overflow-y: auto; }
+.processes-card { flex: 1; min-height: 120px; margin-top: 12px; display: flex; flex-direction: column; border: 1px solid var(--card-line); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 16px rgba(0, 0, 0, 0.04); }
+.processes-card > .plist-tools { flex: none; border-top: 0; border-bottom: 1px solid var(--line); }
+.tree-rows { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.tree-rows > :first-child { border-top: 0; }
 /* proxy diagnostics: a compact utility window, white log under a toolbar */
 .sheet.diag-sheet { width: min(560px, calc(100vw - 40px)); }
 .diag-sheet .sheet-head { padding: 12px 16px 10px; }
@@ -794,6 +881,7 @@ tr.muted td.rule-actions { text-decoration: none; }
 .health-rows > :last-child { margin-bottom: auto; }
 /* a check: its name over its detail (the full width, the card being narrow), the state or fix at the right */
 .health-card .tool-row { grid-template-columns: minmax(0, 1fr) 64px; grid-template-areas: "title action" "detail action"; row-gap: 1px; flex: none; padding: 7px 0; }
+.health-card .tool-row:not(:has(.tool-detail)) { grid-template-areas: "title action"; }
 .health-card .tool-title { grid-area: title; font-weight: 500; }
 .health-card .tool-detail { grid-area: detail; }
 .health-card .tool-action { grid-area: action; }
@@ -850,10 +938,6 @@ tr.muted td.rule-actions { text-decoration: none; }
 .vpn-offered-head { display: flex; align-items: baseline; gap: 12px; margin-top: 18px; white-space: nowrap; overflow: hidden; }
 .vpn-offered-head .muted { overflow: hidden; text-overflow: ellipsis; }
 .vpn-probe { margin-top: 10px; } /* 测试登录's answer, under the form */
-/* the override's parts: the switch, and what the part shown holds, on one line */
-.override-tabs { gap: 12px; }
-.override-tabs .seg { flex: none; }
-.override-tabs .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* focus, as the keyboard moves it: a ring in the accent colour, not the system's blue */
 :focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
@@ -863,10 +947,16 @@ tr.muted td.rule-actions { text-decoration: none; }
    without wrapping controls onto extra lines, and keep the activity page one window tall */
 @media (max-width: 1360px) {
   .activity {
-    height: calc(100vh - var(--chrome));
-    gap: 10px;
+    gap: 14px;
+    --half-rows: calc(100vh - var(--chrome) - 60px - 5 * 14px);
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-template-rows: 84px 84px 54px 128px 184px minmax(0, 1fr);
+    grid-template-rows:
+      clamp(92px, calc(var(--half-rows) * 0.125), 130px)
+      clamp(92px, calc(var(--half-rows) * 0.125), 130px)
+      60px
+      clamp(142px, calc(var(--half-rows) * 0.19), 185px)
+      clamp(186px, calc(var(--half-rows) * 0.24), 235px)
+      minmax(0, 1fr);
     grid-template-areas:
       "hero hero hero hero hero hero hero hero up up up up"
       "hero hero hero hero hero hero hero hero down down down down"
@@ -875,45 +965,54 @@ tr.muted td.rule-actions { text-decoration: none; }
       "health health health health health health svc svc svc svc svc svc"
       "list list list list list list list list side side side side";
   }
-  .activity .hero { padding: 12px 14px; }
-  .activity .hero-ip { margin: auto 0 10px; padding-top: 4px; gap: 10px; }
-  .activity .ip-huge { font-size: 24px; }
-  .activity .hero-btn { width: 74px; height: 74px; margin: -8px 2% -8px auto; }
-  .activity .hero-glyph { width: 24px; height: 24px; margin: -12px 0 0 -12px; }
-  .activity .chips { margin-top: 6px; gap: 6px; }
-  .activity .hero-stats { gap: 22px; }
-  .activity .speed-card { padding: 8px 12px; }
-  .activity .speed-vals { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-top: 2px; }
-  .activity .speed-card .big { font-size: 20px; margin-top: 0; line-height: 1.1; }
+  .activity .hero { padding: 16px 18px; }
+  .activity .hero-ip { margin: auto 0 18px; padding-top: 8px; gap: 12px; }
+  .activity .ip-huge { font-size: 28px; }
+  .activity .hero-btn { width: 88px; height: 88px; margin: -10px 3% -10px auto; }
+  .activity .hero-glyph { width: 28px; height: 28px; margin: -14px 0 0 -14px; }
+  .activity .chips { margin-top: 8px; gap: 6px; }
+  .activity .hero-stats { gap: 28px; }
+  .activity .speed-card { padding: 12px 16px; }
+  .activity .speed-vals { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 4px; }
+  .activity .speed-card .big { font-size: 22px; margin-top: 0; line-height: 1.1; }
   .activity .speed-card .big + .muted { margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .activity .speed-card .spark { min-height: 20px; margin: 2px -12px -8px; }
-  .activity .row-card { padding: 0 12px; gap: 8px; }
-  .activity .mode-seg { margin-left: 4px; }
-  .activity .mode-seg button { height: 32px; gap: 4px; font-size: 12px; }
-  .activity .toggle-icon { width: 30px; height: 30px; border-radius: 9px; }
-  .activity .small-card { padding: 12px 14px; }
-  .activity .small-card .ip-big { margin-top: 4px; font-size: 20px; }
-  .activity .small-card .big { font-size: 24px; margin-top: 4px; }
-  .activity .inset-row { padding: 7px 10px; gap: 8px; border-radius: 10px; }
-  .activity .health-card .tool-row { min-height: 36px; padding: 5px 0; }
-  .activity .svc-grid { margin-top: 8px; gap: 6px; }
-  .activity .svc { padding: 0 8px; gap: 8px; border-radius: 10px; }
-  .activity .svc-logo { width: 30px; height: 30px; border-radius: 8px; }
-  .activity .list-card, .activity .groups-card { padding: 12px 14px; }
-  .activity .list-card .pane, .activity .groups-card .pane { margin: 10px -14px -12px; padding: 0 14px 12px; }
-  .activity .rank-pane { gap: 16px; }
-  .activity .rank-pane .hours { flex: 0 1 200px; margin-top: 20px; }
+  .activity .speed-card .spark { min-height: 26px; margin: 4px -16px -12px; }
+  .activity .row-card { padding: 0 14px; gap: 10px; }
+  .activity .mode-seg { margin-left: 6px; }
+  .activity .mode-seg button { height: 34px; gap: 5px; font-size: 13px; }
+  .activity .toggle-icon { width: 34px; height: 34px; border-radius: 10px; }
+  .activity .small-card { padding: 14px 16px; }
+  .activity .small-card .ip-big { margin-top: 6px; font-size: 22px; }
+  .activity .small-card .big { font-size: 28px; margin-top: 6px; }
+  .activity .inset-row { padding: 8px 10px; gap: 10px; border-radius: 12px; }
+  .activity .health-card .tool-row { min-height: 40px; padding: 6px 0; }
+  .activity .svc-grid { margin-top: 10px; gap: 8px; }
+  .activity .svc { padding: 0 10px; gap: 10px; border-radius: 12px; }
+  .activity .svc-logo { width: 32px; height: 32px; border-radius: 9px; }
+  .activity .list-card, .activity .groups-card { padding: 14px 16px; }
+  .activity .list-card .pane, .activity .groups-card .pane { margin: 10px -16px -14px; padding: 0 16px 14px; }
+  .activity .rank-pane { gap: 18px; }
+  .activity .rank-pane .hours { flex: 1; min-height: 72px; margin-top: 16px; }
   .activity .rank-pane .rank { gap: 10px; }
-  .activity .groups-card .group-tiles { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 52px; }
+  .activity .groups-card .group-tiles { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 54px; }
   .activity .gtile { padding: 0 10px 0 8px; gap: 8px; border-radius: 12px; }
-  .activity .gtile .mono { width: 30px; height: 30px; border-radius: 9px; font-size: 13px; }
-  .activity .gtile .mono.flag { font-size: 18px; }
+  .activity .gtile .mono { width: 32px; height: 32px; border-radius: 9px; font-size: 14px; }
+  .activity .gtile .mono.flag { font-size: 19px; }
 }
 
 @media (max-width: 959px) {
   .activity {
-    gap: 8px;
-    grid-template-rows: 78px 78px 44px 48px 122px 176px minmax(0, 1fr) 92px;
+    gap: 10px;
+    --narrow-rows: calc(100vh - var(--chrome) - 46px - 50px - 94px - 7 * 10px);
+    grid-template-rows:
+      clamp(82px, calc(var(--narrow-rows) * 0.13), 108px)
+      clamp(82px, calc(var(--narrow-rows) * 0.13), 108px)
+      46px
+      50px
+      clamp(132px, calc(var(--narrow-rows) * 0.19), 164px)
+      clamp(180px, calc(var(--narrow-rows) * 0.25), 210px)
+      minmax(0, 1fr)
+      94px;
     grid-template-areas:
       "hero hero hero hero hero hero hero hero up up up up"
       "hero hero hero hero hero hero hero hero down down down down"
@@ -924,11 +1023,14 @@ tr.muted td.rule-actions { text-decoration: none; }
       "list list list list list list list list list list list list"
       "side side side side side side side side side side side side";
   }
-  .activity .hero-btn { width: 64px; height: 64px; }
-  .activity .hero-glyph { width: 22px; height: 22px; margin: -11px 0 0 -11px; }
-  .activity .ip-huge { font-size: 22px; }
-  .activity .hero-stats { gap: 16px; }
-  .activity .speed-card .big { font-size: 18px; }
+  .activity .hero { padding: 14px 16px; }
+  .activity .hero-btn { width: 70px; height: 70px; }
+  .activity .hero-glyph { width: 24px; height: 24px; margin: -12px 0 0 -12px; }
+  .activity .ip-huge { font-size: 24px; }
+  .activity .hero-stats { gap: 18px; }
+  .activity .speed-card { padding: 10px 12px; }
+  .activity .speed-card .big { font-size: 19px; }
+  .activity .speed-card .spark { margin: 3px -12px -10px; }
   .activity .groups-card { padding: 8px 12px; }
   .activity .groups-card .pane { margin: 6px -12px -8px; padding: 0 12px 6px; }
   .activity .groups-card .group-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 46px; gap: 6px; }
@@ -938,7 +1040,7 @@ tr.muted td.rule-actions { text-decoration: none; }
   :root { --sidebar-w: 120px; }
   .sidebar { padding-left: 6px; padding-right: 6px; }
   .sidebar .item { gap: 8px; padding: 7px 8px; font-size: 13px; }
-  .sidebar-foot .pill { padding: 5px 8px; font-size: 11px; }
+  .events-trigger { padding: 5px 8px; font-size: 11px; }
 
   .card { padding: 14px; border-radius: 16px; }
   .spark { margin: 6px -14px -14px; }
@@ -962,7 +1064,10 @@ tr.muted td.rule-actions { text-decoration: none; }
   .logs-card .actions { gap: 4px; }
   .logs-card .actions .btn { padding: 0 9px; font-size: 12px; }
 
-  .live-card { padding: 14px; }
+  .pane-card-head { padding: 10px 14px; }
+  .pane-card-body { padding: 12px 14px; }
+  .settings-scroll-body { padding: 12px 14px; }
+  .live-item { padding: 10px 0; }
   .live-head { gap: 6px; font-size: 12px; }
   .live-stat { margin-left: 8px; gap: 4px; font-size: 11px; }
   .pathline { padding: 10px 12px; }
@@ -975,10 +1080,12 @@ tr.muted td.rule-actions { text-decoration: none; }
   .field-input { width: 150px; }
   .profile-name-input { width: 104px; }
   .plist-usage { width: 124px; }
+  .config-toc { width: 144px; }
+  .config-search { flex: 0 1 130px; min-width: 72px; }
 
   .setting-row { gap: 12px; }
   .grouped .setting-row { padding: 10px 14px; }
-  .dns-page .setting-row { padding: 8px 14px; }
+  .dns-page .settings-scroll-body .setting-row { padding: 6px 0; min-height: 34px; }
   .seg button { padding: 3px 11px; }
   .big-seg button { padding: 4px 0; }
   .swatches { gap: 6px; }
@@ -998,7 +1105,7 @@ tr.muted td.rule-actions { text-decoration: none; }
 
 @media (max-width: 700px) {
   :root { --sidebar-w: 104px; }
-  .sidebar-foot .pill { padding: 4px 6px; font-size: 11px; }
+  .events-trigger { padding: 5px 6px; font-size: 11px; }
 
   .activity .list-card .head { gap: 4px; }
   .list-card .tabs button { padding: 0 8px; font-size: 11px; }
@@ -1015,23 +1122,20 @@ tr.muted td.rule-actions { text-decoration: none; }
 }
 
 @media (max-height: 820px) {
-  .profiles-page { height: auto; min-height: calc(100vh - var(--chrome)); }
-  .profiles-page .override-card { min-height: 220px; }
-  .dns-page { gap: 6px; }
-  .dns-page .settings-card > .section-title { margin: 0 4px 4px; }
-  .dns-page .setting-row { padding: 6px 14px; min-height: 33px; }
+  .profiles-page .config-card { min-height: 120px; }
+  .dns-page .settings-scroll-body .setting-row { padding: 6px 0; min-height: 33px; }
 }
 
 @media (min-width: 1361px) and (max-height: 820px) {
-  .activity { height: auto; grid-template-rows: clamp(210px, calc(var(--rows) * 0.34), 400px) 64px clamp(190px, calc(var(--rows) * 0.29), 250px) minmax(280px, 1fr); }
+  .activity { grid-template-rows: clamp(190px, calc(var(--rows) * 0.32), 360px) 58px clamp(164px, calc(var(--rows) * 0.26), 230px) minmax(0, 1fr); }
 }
 
 @media (max-width: 1360px) and (min-width: 960px) and (max-height: 780px) {
-  .activity { height: auto; grid-template-rows: 84px 84px 54px 128px 184px 260px; }
+  .activity { gap: 10px; grid-template-rows: 78px 78px 50px 120px 164px minmax(0, 1fr); }
 }
 
 @media (max-width: 959px) and (max-height: 840px) {
-  .activity { height: auto; grid-template-rows: 78px 78px 44px 48px 122px 176px 230px 92px; }
+  .activity { gap: 8px; grid-template-rows: 74px 74px 44px 46px 116px 160px minmax(0, 1fr) 86px; }
 }
 
 /* the system asks for less motion: transitions and animations finish at once (the status card's

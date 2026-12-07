@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Window } from "@wailsio/runtime";
 import { CoreService, EnhancedService, SystemProxyService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import type { Activity as ActivityData, Event as AppEvent, Status } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
@@ -15,7 +16,7 @@ import { AboutPage, Dns, General } from "./Settings";
 import Profiles from "./Profiles";
 import ErrorBoundary from "./ErrorBoundary";
 import { Icon } from "./icons";
-import { platform, words } from "./format";
+import { platform } from "./format";
 import { on, usePoll, useClickAway } from "./hooks";
 import { start as startStore } from "./store";
 
@@ -50,11 +51,12 @@ function EventsButton() {
   const clear = () => { CoreService.ClearEvents(); setList([]); setUnread(0); setOpen(false); };
   return (
     <div className="events">
-      <button className="pill" onClick={toggle}>
-        <span className={`dot ${unread > 0 && last ? { error: "err", warning: "warn", info: "on" }[last.level] ?? "" : ""}`} />{label}
+      <button className={`events-trigger ${open ? "active" : ""}`} onClick={toggle}>
+        <span className={`dot ${unread > 0 && last ? { error: "err", warning: "warn", info: "on" }[last.level] ?? "" : ""}`} />
+        <span>{label}</span>
       </button>
-      {open && (
-        <div className="menu events-menu" onClick={(e) => e.stopPropagation()}>
+      {open && createPortal(
+        <div className="menu events-menu" onClick={(e) => { e.stopPropagation(); e.nativeEvent.stopPropagation(); }}>
           <div className="events-head"><span>事件</span>{list.length > 0 && <button className="link" onClick={clear}>清除</button>}</div>
           {list.length === 0 && <div className="muted event-text">暂无事件</div>}
           {[...list].reverse().map((ev, i) => (
@@ -63,7 +65,8 @@ function EventsButton() {
               <div className="event-text">{ev.text}</div>
             </div>
           ))}
-        </div>
+        </div>,
+        document.getElementById("root") ?? document.body,
       )}
     </div>
   );
@@ -82,7 +85,6 @@ export default function App() {
   const [sysProxy, setSysProxy] = useState(false);
   const [enhanced, setEnhanced] = useState(""); // EnhancedService.Mode: "", "tun" or "process-tun"
   const [rooted, setRooted] = useState(false); // root granted: enhancing needs it
-  const [enhancedBusy, setEnhancedBusy] = useState(false);
   const [restarting, setRestarting] = useState(false);
 
   useEffect(() => {
@@ -127,11 +129,11 @@ export default function App() {
     { key: "rules", title: "规则", page: <Rules status={status} /> },
     { key: "processes", title: "增强", page: <Processes status={status} mode={enhanced} rooted={rooted} /> },
     { key: "profiles", title: "配置", page: <div className="grouped profiles-page"><Profiles /></div> },
-    { key: "dns", title: "DNS", page: <div className="grouped dns-page"><Dns /></div> },
+    { key: "dns", title: "DNS", page: <div className="card settings-scroll-card dns-page"><div className="settings-scroll-body"><Dns /></div></div> },
     { key: "dashboard", title: "连接", page: <Dashboard status={status} /> },
     { key: "logs", title: "日志", page: <Logs /> },
-    { key: "general", title: "通用", page: <div className="grouped"><General /></div> },
-    { key: "about", title: "关于", page: <div className="grouped"><AboutPage /></div> },
+    { key: "general", title: "通用", page: <div className="card settings-scroll-card"><div className="settings-scroll-body"><General /></div></div> },
+    { key: "about", title: "关于", page: <div className="card settings-scroll-card"><div className="settings-scroll-body"><AboutPage /></div></div> },
   ];
 
   return (
@@ -146,29 +148,6 @@ export default function App() {
           ))}
         </div>
         <div className="sidebar-foot">
-          <button
-            className={`pill ${sysProxy ? "active" : ""}`}
-            aria-pressed={sysProxy}
-            disabled={!status.running}
-            title="将系统代理指向本机代理端口"
-            onClick={() => SystemProxyService.SetEnabled(!sysProxy)}
-          >
-            <span className={`dot ${sysProxy ? "on" : ""}`} />系统代理
-          </button>
-          <button
-            className={`pill ${enhanced ? "active" : ""}`}
-            aria-pressed={!!enhanced}
-            disabled={!status.running || enhancedBusy || !rooted}
-            title={!rooted ? "需先在「通用」中授予 root 权限" : enhanced === "process-tun" ? `TUN 只接管选中的应用；点击关闭${words.partial}` : "TUN 接管全部流量"}
-            onClick={() => {
-              // it turns off what it shows: partial enhancement when that runs, else enhanced mode
-              setEnhancedBusy(true);
-              (enhanced === "process-tun" ? EnhancedService.SetPartial(false) : EnhancedService.SetFull(enhanced !== "tun")).finally(() => setEnhancedBusy(false));
-            }}
-          >
-            <span className={`dot ${enhanced === "tun" ? "on" : enhanced === "process-tun" ? "part" : ""}`} />
-            {enhancedBusy ? "切换中…" : enhanced === "process-tun" ? words.partial : words.enhanced}
-          </button>
           <EventsButton />
         </div>
       </nav>

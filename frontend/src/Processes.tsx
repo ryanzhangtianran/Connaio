@@ -65,82 +65,84 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
   const shown = rows.filter((r) => !q || matches(r) || kids(r.exec).some(matches));
   const showTools = !q || "命令行工具".includes(q) || toolNames.some((t) => t.includes(q));
   const off = !status.running || !!busy || !rooted;
-  const partialState = busy === "partial" ? "切换中…" : !rooted ? "需先在「通用」中授予 root 权限" : !partial ? "选中的应用及其子进程经 TUN 分流，其余照常" : mode === "tun" ? `${words.enhanced}已接管全部流量，关闭后恢复${words.partial}` : picked.length === 0 ? "尚未选择应用，暂不接管" : `已增强 ${picked.length} 个应用`;
+  const enhNote = busy === "enh" ? "切换中…" : !rooted ? "需先在「通用」中授予 root 权限" : "";
+  const partialNote = busy === "partial" ? "切换中…" : !rooted ? "需先在「通用」中授予 root 权限" : partial && mode === "tun" ? `${words.enhanced}已接管全部流量，关闭后恢复${words.partial}` : "";
 
   return (
-    <>
+    <div className="processes-page">
       <div className="group-title">{words.enhanced}</div>
       <div className="plist">
         <div className="plist-row static">
-          <div className="plist-main"><div className="plist-name">{words.enhanced}</div><div className="muted small">{busy === "enh" ? "切换中…" : !rooted ? "需先在「通用」中授予 root 权限" : mode === "tun" ? "TUN 已接管全部流量" : "以 TUN 接管全部流量"}</div></div>
+          <div className="plist-main"><div className="plist-name">{words.enhanced}</div>{enhNote && <div className="muted small">{enhNote}</div>}</div>
           <Switch on={full ?? mode === "tun"} disabled={off} onChange={(v) => { setFull(v); run("enh", EnhancedService.SetFull(v).catch((e) => { setFull(null); throw e; })); }} />
         </div>
       </div>
 
       <div className="grouped"><div className="card settings-card">
         <div className="section-title">路由排除</div>
-        <ListSetting title="排除网段" desc="这些网段不经 TUN，由系统路由处理" path="tun.route-exclude-address" placeholder="如 192.168.0.0/16" fix={cidr} invalid="网段格式无效，如 192.168.0.0/16 或 10.1.2.3" />
+        <ListSetting collapsible title="排除网段" path="tun.route-exclude-address" placeholder="如 192.168.0.0/16" fix={cidr} invalid="网段格式无效，如 192.168.0.0/16 或 10.1.2.3" />
       </div></div>
 
       <div className="group-title">{words.partial}</div>
       <div className="plist">
         <div className="plist-row static">
-          <div className="plist-main"><div className="plist-name">{words.partial}</div><div className="muted small">{partialState}</div></div>
+          <div className="plist-main"><div className="plist-name">{words.partial}</div>{partialNote && <div className="muted small">{partialNote}</div>}</div>
           <Switch on={partial} disabled={off} onChange={(v) => { setPartial(v); run("partial", EnhancedService.SetPartial(v)); }} />
         </div>
       </div>
 
-      {partial && <>
-        <div className="plist tree" style={{ marginTop: 12 }} ref={flip.ref}>
+      <div className="plist tree processes-card">
+        {partial ? <>
           <div className="plist-tools">
             <input data-search className="dash-search" placeholder="搜索" value={query} onChange={(e) => setQuery(e.target.value)} />
             <span className="grow" />
             <button className="btn" onClick={pick}>{words.pickApp}</button>
             <button className="btn" onClick={load}>刷新</button>
           </div>
-          {showTools && <details className="plist-group">
-            <summary className="plist-row static">
-              <div className="plist-main"><div className="plist-name">命令行工具</div></div>
-              <Switch on={pickedTools.length > 0} onChange={setTools} />
-            </summary>
-            {toolNames.map((t) => (
-              <div key={t} className="plist-row static sub">
-                <div className="plist-main"><div className="plist-name">{t}</div></div>
-                <Switch on={has(t)} onChange={(v) => toggle(t, v)} />
-              </div>
-            ))}
-            <form className="plist-row static sub" onSubmit={(e) => { e.preventDefault(); const t = newTool.trim(); if (!has(t)) toggle(t, true); setNewTool(""); }}>
-              <input className="grow" {...plain} placeholder="命令名，如 codex、uv" value={newTool} onChange={(e) => setNewTool(e.target.value)} />
-              <button className="btn" type="submit" disabled={!newTool.trim()}>添加</button>
-            </form>
-          </details>}
-          {shown.length === 0 && !showTools && <div className="plist-empty muted">没有找到应用或进程</div>}
-          {shown.map((r) => {
-            const ks = kids(r.exec);
-            const row = <>
-              <div className="plist-main">
-                <div className="plist-name">{r.name}</div>
-                <div className="muted small">{r.exec}</div>
-              </div>
-              <span className="muted small">{sources[r.source] ?? "未运行"}</span>
-              <Switch on={has(r.exec)} onChange={(v) => toggle(r.exec, v)} />
-            </>;
-            if (ks.length === 0) return <div key={r.exec} data-flip={r.exec} className="plist-row static">{row}</div>;
-            return (
-              <details key={r.exec} data-flip={r.exec} className="plist-group">
-                <summary className="plist-row static">{row}</summary>
-                {ks.map((k) => (
-                  <div key={k.exec} className="plist-row static sub">
-                    <div className="plist-main"><div className="plist-name">{k.name}</div></div>
-                    <span className="muted small">{has(r.exec) ? `随 ${r.name} 接管` : "有网络连接"}</span>
-                    <Switch on={has(k.exec) || has(r.exec)} disabled={has(r.exec)} onChange={(v) => toggle(k.exec, v)} />
-                  </div>
-                ))}
-              </details>
-            );
-          })}
-        </div>
-      </>}
-    </>
+          <div className="tree-rows" ref={flip.ref}>
+            {showTools && <details className="plist-group">
+              <summary className="plist-row static">
+                <div className="plist-main"><div className="plist-name">命令行工具</div></div>
+                <Switch on={pickedTools.length > 0} onChange={setTools} />
+              </summary>
+              {toolNames.map((t) => (
+                <div key={t} className="plist-row static sub">
+                  <div className="plist-main"><div className="plist-name">{t}</div></div>
+                  <Switch on={has(t)} onChange={(v) => toggle(t, v)} />
+                </div>
+              ))}
+              <form className="plist-row static sub" onSubmit={(e) => { e.preventDefault(); const t = newTool.trim(); if (!has(t)) toggle(t, true); setNewTool(""); }}>
+                <input className="grow" {...plain} placeholder="命令名，如 codex、uv" value={newTool} onChange={(e) => setNewTool(e.target.value)} />
+                <button className="btn" type="submit" disabled={!newTool.trim()}>添加</button>
+              </form>
+            </details>}
+            {shown.length === 0 && !showTools && <div className="plist-empty muted">没有找到应用或进程</div>}
+            {shown.map((r) => {
+              const ks = kids(r.exec);
+              const row = <>
+                <div className="plist-main">
+                  <div className="plist-name" title={r.exec}>{r.name}</div>
+                </div>
+                <span className="muted small">{sources[r.source] ?? "未运行"}</span>
+                <Switch on={has(r.exec)} onChange={(v) => toggle(r.exec, v)} />
+              </>;
+              if (ks.length === 0) return <div key={r.exec} data-flip={r.exec} className="plist-row static">{row}</div>;
+              return (
+                <details key={r.exec} data-flip={r.exec} className="plist-group">
+                  <summary className="plist-row static">{row}</summary>
+                  {ks.map((k) => (
+                    <div key={k.exec} className="plist-row static sub">
+                      <div className="plist-main"><div className="plist-name">{k.name}</div></div>
+                      <span className="muted small">{has(r.exec) ? `随 ${r.name} 接管` : "有网络连接"}</span>
+                      <Switch on={has(k.exec) || has(r.exec)} disabled={has(r.exec)} onChange={(v) => toggle(k.exec, v)} />
+                    </div>
+                  ))}
+                </details>
+              );
+            })}
+          </div>
+        </> : <div className="pane-empty muted">未开启{words.partial}</div>}
+      </div>
+    </div>
   );
 }
