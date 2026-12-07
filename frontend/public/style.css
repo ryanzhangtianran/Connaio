@@ -488,6 +488,20 @@ tr.muted td { color: var(--text-2); text-decoration: line-through; }
 .dns-page .settings-card > .section-title { margin: 0 4px 5px; }
 .dns-page .settings-group > .setting-row { padding: 7px 16px; min-height: 36px; }
 .dns-page .fold-body .list-items { max-height: 180px; overflow-y: auto; }
+/* 上游服务器 split-pane card: left category tabs, right scrollable server list with pinned add box */
+.dns-page .dns-upstream-card { flex: 1 1 186px; min-height: 148px; }
+.dns-split { flex: 1; min-height: 0; display: flex; overflow: hidden !important; }
+.dns-split-nav {
+  width: 148px; flex: none; overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
+  padding: 6px; border-right: 1px solid var(--line);
+}
+.dns-split-nav .dash-item.active { color: var(--accent); }
+.dns-split-body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.dns-split-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.dns-split-list .list-item { padding: 6px 8px 6px 14px; }
+.dns-split-list .pane-empty { flex: 1; }
+.dns-split-error { flex: none; padding: 4px 14px; border-top: 1px solid var(--line); }
+.dns-split-add { flex: none; border-top: 1px solid var(--line); padding: 5px 8px; }
 
 /* profiles: grouped lists with a toolbar, as in the settings sheet */
 .group-title { margin: 14px 4px 8px; font-weight: 500; }
@@ -599,6 +613,7 @@ tr.muted td.rule-actions { text-decoration: none; }
 .list-add .code-input { flex: 1; min-width: 0; padding-left: 8px; font: 12px var(--mono); border: 0; background: none; outline: none; }
 .list-add .btn { height: 24px; font-size: 12px; border-radius: 6px; }
 .setting-control .ctl { width: 80px; } /* one column of equal-width controls */
+.setting-control input.ctl { text-align: center; font-variant-numeric: tabular-nums; }
 .setting-control .btn.ctl { min-width: 80px; width: auto; height: 24px; padding: 0 10px; font-size: 12px; border-radius: 6px; }
 .client-icon { width: 18px; height: 18px; flex: none; }
 .client-icon.device { display: grid; place-items: center; border-radius: 6px; background: var(--track); color: var(--text-2); }
@@ -1148,6 +1163,7 @@ tr.muted td.rule-actions { text-decoration: none; }
   .setting-row { gap: 12px; }
   .grouped .settings-group > .setting-row { padding: 10px 14px; }
   .dns-page .settings-group > .setting-row { padding: 6px 14px; min-height: 34px; }
+  .dns-split-nav { width: 124px; }
   .seg button { padding: 3px 11px; }
   .big-seg button { padding: 4px 0; }
   .swatches { gap: 6px; }

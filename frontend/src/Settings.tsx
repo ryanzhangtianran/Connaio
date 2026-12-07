@@ -300,40 +300,95 @@ function ListEditor({ title, desc, items, save: keep, placeholder, fix = (v) => 
   return <Row list title={title} desc={error ? <span className="error">{error}</span> : desc}>{list}</Row>;
 }
 
-// PolicySetting edits dns.nameserver-policy: a domain (or geosite:, rule-set:) per row and its servers.
-function PolicySetting() {
+// UpstreamCard edits all upstream DNS server lists and nameserver-policy in a single split-pane card,
+// replacing six collapsible rows with left-hand category tabs and a scrollable right-hand editor.
+function UpstreamCard() {
+  const [ns, setNs] = useSetting<string[]>("dns.nameserver", []);
+  const [def, setDef] = useSetting<string[]>("dns.default-nameserver", []);
+  const [proxy, setProxy] = useSetting<string[]>("dns.proxy-server-nameserver", []);
+  const [direct, setDirect] = useSetting<string[]>("dns.direct-nameserver", []);
+  const [fallback, setFallback] = useSetting<string[]>("dns.fallback", []);
   const [policy, setPolicy] = useSetting<Record<string, unknown>>("dns.nameserver-policy", {});
+  const [tab, setTab] = useState("nameserver");
+  const [item, setItem] = useState("");
   const [domain, setDomain] = useState("");
   const [servers, setServers] = useState("");
+  const [error, setError] = useState("");
+
+  const listTabs: { key: string; label: string; items: string[]; save: (v: string[]) => Promise<void>; placeholder: string }[] = [
+    { key: "nameserver", label: "主服务器", items: ns ?? [], save: setNs, placeholder: "如 https://doh.pub/dns-query 或 223.5.5.5" },
+    { key: "default", label: "引导服务器", items: def ?? [], save: setDef, placeholder: "如 223.5.5.5" },
+    { key: "proxy", label: "代理节点域名", items: proxy ?? [], save: setProxy, placeholder: "如 https://doh.pub/dns-query" },
+    { key: "direct", label: "直连域名", items: direct ?? [], save: setDirect, placeholder: "如 system" },
+    { key: "fallback", label: "备用服务器", items: fallback ?? [], save: setFallback, placeholder: "如 https://1.1.1.1/dns-query" },
+  ];
   const entries = Object.entries(policy ?? {});
-  const list = (v: unknown) => (Array.isArray(v) ? v : [v]).map(String);
-  const add = () => {
+  const curList = listTabs.find((t) => t.key === tab);
+  const asList = (v: unknown) => (Array.isArray(v) ? v : [v]).map(String);
+
+  const switchTab = (k: string) => { setTab(k); setError(""); };
+  const saveList = (next: string[]) => {
+    if (!curList) return Promise.resolve();
+    setError("");
+    return curList.save(next).catch((e) => { setError(errText(e)); throw e; });
+  };
+  const addList = () => {
+    const v = item.trim();
+    if (!v || !curList || curList.items.includes(v)) return;
+    saveList([...curList.items, v]).then(() => setItem(""), () => {});
+  };
+  const addPolicy = () => {
     const d = domain.trim(), sv = servers.split(",").map((x) => x.trim()).filter(Boolean);
     if (!d || !sv.length) return;
-    setPolicy({ ...(policy ?? {}), [d]: sv.length === 1 ? sv[0] : sv }).then(() => { setDomain(""); setServers(""); });
+    setError("");
+    setPolicy({ ...(policy ?? {}), [d]: sv.length === 1 ? sv[0] : sv })
+      .then(() => { setDomain(""); setServers(""); }, (e) => setError(errText(e)));
   };
-  const summary = entries.length ? `${entries[0][0]}${entries.length > 1 ? ` 等 ${entries.length} 项` : ""}` : "未设置";
+
   return (
-    <details className="setting-row fold-row">
-      <summary className="fold-head">
-        <span className="setting-title">分域名服务器</span>
-        <span className="fold-meta muted small"><span className="fold-summary">{summary}</span></span>
-      </summary>
-      <div className="fold-body">
-        <div className="list-items">
-          {entries.map(([d, v]) => (
-            <ListItem key={d} onRemove={() => setPolicy(Object.fromEntries(entries.filter(([k]) => k !== d)))}>
-              <span className="list-value">{d}</span><span className="list-value muted">{list(v).join(", ")}</span>
-            </ListItem>
+    <div className="settings-card dns-upstream-card">
+      <div className="section-title t-indigo">上游服务器</div>
+      <div className="settings-group dns-split">
+        <aside className="dns-split-nav">
+          {listTabs.map((t) => (
+            <button key={t.key} type="button" className={`dash-item ${tab === t.key ? "active" : ""}`} onClick={() => switchTab(t.key)}>
+              <span className="name">{t.label}</span><span className="muted">{t.items.length}</span>
+            </button>
           ))}
-          <div className="list-add">
-            <input className="code-input" placeholder="geosite:cn" value={domain} onChange={(e) => setDomain(e.target.value)} style={{ flex: "0 1 40%" }} />
-            <input className="code-input" placeholder="服务器，多个用逗号分隔" value={servers} onChange={(e) => setServers(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-            <button className="btn" disabled={!domain.trim() || !servers.trim()} onClick={add}>添加</button>
+          <button type="button" className={`dash-item ${tab === "policy" ? "active" : ""}`} onClick={() => switchTab("policy")}>
+            <span className="name">分域名服务器</span><span className="muted">{entries.length}</span>
+          </button>
+        </aside>
+        <div className="dns-split-body">
+          <div className="dns-split-list">
+            {curList ? (
+              curList.items.length === 0 ? <div className="pane-empty muted small">未设置</div> : curList.items.map((v, i) => (
+                <ListItem key={v} onRemove={() => saveList(curList.items.filter((_, j) => j !== i)).catch(() => {})}>
+                  <span className="list-value">{v}</span>
+                </ListItem>
+              ))
+            ) : (
+              entries.length === 0 ? <div className="pane-empty muted small">未设置</div> : entries.map(([d, v]) => (
+                <ListItem key={d} onRemove={() => setPolicy(Object.fromEntries(entries.filter(([k]) => k !== d))).catch((e) => setError(errText(e)))}>
+                  <span className="list-value">{d}</span><span className="list-value muted">{asList(v).join(", ")}</span>
+                </ListItem>
+              ))
+            )}
+          </div>
+          {error && <div className="small error dns-split-error">{error}</div>}
+          <div className="list-add dns-split-add">
+            {curList ? <>
+              <input {...plain} className="code-input" placeholder={curList.placeholder} value={item} onChange={(e) => setItem(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addList()} />
+              <button className="btn" disabled={!item.trim()} onClick={addList}>添加</button>
+            </> : <>
+              <input {...plain} className="code-input" placeholder="geosite:cn" value={domain} onChange={(e) => setDomain(e.target.value)} style={{ flex: "0 1 38%" }} />
+              <input {...plain} className="code-input" placeholder="服务器，多个用逗号分隔" value={servers} onChange={(e) => setServers(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addPolicy()} />
+              <button className="btn" disabled={!domain.trim() || !servers.trim()} onClick={addPolicy}>添加</button>
+            </>}
           </div>
         </div>
       </div>
-    </details>
+    </div>
   );
 }
 
@@ -401,8 +456,12 @@ export function Dns() {
   const [hosts, setHosts] = useSetting<boolean>("dns.use-system-hosts", true);
   const [respect, setRespect] = useSetting<boolean>("dns.respect-rules", false);
   const [range, setRange] = useSetting<string>("dns.fake-ip-range", "198.18.0.1/16");
+  const [fakeFilter, setFakeFilter] = useSetting<string[]>("dns.fake-ip-filter", []);
+  const [editingFilter, setEditingFilter] = useState(false);
   const [rangeText, setRangeText] = useState("");
   useEffect(() => setRangeText(range ?? ""), [range]);
+  const filterItems = fakeFilter ?? [];
+  const filterSummary = filterItems.length ? `${filterItems[0]}${filterItems.length > 1 ? ` 等 ${filterItems.length} 项` : ""}` : "未设置";
   return (
     <>
       <Section title="基本" tone="sky">
@@ -418,14 +477,7 @@ export function Dns() {
         <Row title="DNS 查询遵循规则"><Switch on={respect} onChange={setRespect} /></Row>
       </Section>
 
-      <Section title="上游服务器" tone="indigo">
-        <ListSetting collapsible title="主服务器" path="dns.nameserver" placeholder="如 https://doh.pub/dns-query 或 223.5.5.5" />
-        <ListSetting collapsible title="引导服务器" path="dns.default-nameserver" placeholder="如 223.5.5.5" />
-        <ListSetting collapsible title="代理节点域名" path="dns.proxy-server-nameserver" placeholder="如 https://doh.pub/dns-query" />
-        <ListSetting collapsible title="直连域名" path="dns.direct-nameserver" placeholder="如 system" />
-        <ListSetting collapsible title="备用服务器" path="dns.fallback" placeholder="如 https://1.1.1.1/dns-query" />
-        <PolicySetting />
-      </Section>
+      <UpstreamCard />
 
       <Section title="Fake-IP" tone="purple">
         <Row title="地址段">
@@ -434,7 +486,16 @@ export function Dns() {
             <button className="btn ctl" disabled={rangeText === range || !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(rangeText.trim())} onClick={() => setRange(rangeText.trim())}>保存</button>
           </div>
         </Row>
-        <ListSetting collapsible title="不分配虚拟 IP 的域名" path="dns.fake-ip-filter" placeholder="如 +.lan、time.*.com" />
+        <Row title="不分配虚拟 IP 的域名">
+          <span className="muted small fold-summary">{filterSummary}</span>
+          <button className="btn ctl" onClick={() => setEditingFilter(true)}>编辑</button>
+        </Row>
+        {editingFilter && (
+          <Dialog title="不分配虚拟 IP 的域名" className="narrow" onClose={() => setEditingFilter(false)}
+            foot={<button className="btn primary" onClick={() => setEditingFilter(false)}>完成</button>}>
+            <ListEditor title="" items={filterItems} placeholder="如 +.lan、time.*.com" save={setFakeFilter} />
+          </Dialog>
+        )}
       </Section>
 
       <Section title="系统" tone="teal">
