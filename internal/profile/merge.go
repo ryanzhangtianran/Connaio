@@ -125,9 +125,10 @@ func (s *Store) merged(enhanced bool) (map[string]any, error) {
 		}
 	}
 	// a subscription's provider sets no reverse tunnel (which would open this machine's services on
-	// its server) nor capture: those are the user's, in the override or a local profile
+	// its server) nor capture: those are the user's, in the override or a local profile. Nor does it
+	// open ports beyond this machine: an allow-lan or listener there would be an open proxy
 	if remote {
-		for _, k := range connaioKeys {
+		for _, k := range append(slices.Clone(connaioKeys), "allow-lan", "bind-address", "listeners", "tunnels") {
 			delete(profile, k)
 		}
 	}

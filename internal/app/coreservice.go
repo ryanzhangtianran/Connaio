@@ -90,9 +90,6 @@ func notify(level, format string, args ...any) {
 	emit("event", e)
 }
 
-// Notify lists something the window has to tell under the events button.
-func (s *CoreService) Notify(level, text string) { notify(level, "%s", text) }
-
 func (s *CoreService) Events() []Event {
 	eventLog.Lock()
 	defer eventLog.Unlock()
@@ -235,8 +232,6 @@ func (s *CoreService) announce(ctx context.Context) {
 	}
 }
 
-// ServiceShutdown stops the child core, or puts the daemon back on its boot config so it doesn't
-// keep capturing traffic (TUN) while the GUI is gone.
 // portWarning reports listeners (e.g. mixed-port) the core could not open because another program,
 // such as another proxy app, holds the port.
 func (s *CoreService) portWarning() string {
@@ -258,6 +253,8 @@ func (s *CoreService) portWarning() string {
 
 var bindPort = regexp.MustCompile(`:(\d+): bind`)
 
+// ServiceShutdown stops the child core, or puts the daemon back on its boot config so it doesn't
+// keep capturing traffic (TUN) while the GUI is gone.
 func (s *CoreService) ServiceShutdown() error {
 	if err := s.monitor.ledger.save(); err != nil {
 		log.Printf("save traffic: %v", err)
@@ -623,7 +620,6 @@ func (s *CoreService) TestGroup(group string) (map[string]int, error) {
 	return delays, nil
 }
 
-// streamTraffic forwards the core's per-second traffic to the frontend and menu bar, reconnecting on errors.
 // updateDaemon brings the root daemon up to the app's core after an update: it keeps running the
 // one it started with until then. A daemon that runs a copy (Linux, Windows, and macOS's older
 // LaunchDaemon) is installed again; one that runs the app's own core (macOS) is restarted when the
@@ -659,6 +655,7 @@ func (s *CoreService) updateDaemon() {
 	}
 }
 
+// streamTraffic forwards the core's per-second traffic to the frontend and menu bar, reconnecting on errors.
 // The stream doubles as the core's heartbeat: when it breaks the core went away (a crash, launchd
 // restarting the root daemon, an update), and a core that comes back runs its boot config, so the
 // GUI's config is pushed again once the stream is back.
@@ -680,11 +677,15 @@ func (s *CoreService) streamTraffic(ctx context.Context) {
 			ours = true
 			return
 		}
-		if !warned && !ours { // a crashed child below is still started again
+		// broken with no restart running: the GUI's restart didn't take (its caller applied nothing), or
+		// this is a new break; either way the core that comes back needs the config
+		ours = false
+		if !warned { // a crashed child below is still started again
 			warned = true
 			notify("warning", "与内核的连接中断，正在重连")
 		}
-		if !s.core.Daemon() && s.core.Exited() {
+		// a daemon that is gone (an uninstall whose child core then failed to start) leaves a child to start
+		if s.core.Exited() && (!s.core.Daemon() || !daemon.Installed()) {
 			s.setStatus(Status{Error: "内核已退出，正在重启"})
 			if err := s.core.Start(ctx); err != nil {
 				s.setStatus(Status{Error: err.Error()}) // why, for the banner over every page

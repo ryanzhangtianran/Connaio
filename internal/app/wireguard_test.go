@@ -102,6 +102,8 @@ func TestInstallRelay(t *testing.T) {
 		install := RelayInstall{Login: login, HostKey: fingerprint, Tunnel: "vps", Password: "correct horse battery", Peer: "10.8.0.2", Port: 51820,
 			Forwards: []string{"0.0.0.0:8080", "127.0.0.1:1080"}, Admin: linger == "yes"}
 
+		// the cron path really starts the relay loop here, and the stub pkill can't stop it
+		t.Cleanup(func() { exec.Command("pkill", "-f", filepath.Join(home, ".connaio", "vps.sh")).Run() })
 		msg, err := s.InstallRelay(install)
 		if err != nil {
 			t.Fatalf("linger %s: %q %v", linger, msg, err)

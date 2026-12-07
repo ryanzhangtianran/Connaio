@@ -84,6 +84,9 @@ func (s *Store) SplitOverride() (clash, connaio string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	if hasAlias(root) { // an anchor and its alias may land in different parts, neither then valid alone
+		return text, "", nil
+	}
 	cfg, err := s.merged(false)
 	if err != nil {
 		return "", "", err
@@ -147,7 +150,8 @@ func addPart(m, key, value *yaml.Node) {
 }
 
 // JoinOverride stores the two parts as the override: Connaio's laid over Clash's, its list items
-// first (its rules thus ahead, as the GUI's VPN and tunnel rules already are).
+// first (its rules thus ahead, as the GUI's VPN and tunnel rules already are). Items the override
+// already had keep their order there, so a save never reorders the user's rules.
 func (s *Store) JoinOverride(clash, connaio string) error {
 	c, err := parseRoot(clash)
 	if err != nil {
@@ -157,7 +161,41 @@ func (s *Store) JoinOverride(clash, connaio string) error {
 	if err != nil {
 		return errors.New("Connaio 部分不是有效的 YAML 字典")
 	}
-	return s.SetOverride(encodeRoot(mergeNode(c, x, true)))
+	joined := mergeNode(c, x, true)
+	if text, err := s.Override(); err == nil {
+		if old, err := parseRoot(text); err == nil {
+			keepOrder(joined, old)
+		}
+	}
+	return s.SetOverride(encodeRoot(joined))
+}
+
+// keepOrder puts the items of each top-level list in joined that old's same list has back in old's
+// order, in the places they hold; new items stay where they are.
+func keepOrder(joined, old *yaml.Node) {
+	for i := 0; i+1 < len(joined.Content); i += 2 {
+		list, before := joined.Content[i+1], valueOf(old, joined.Content[i].Value)
+		if list.Kind != yaml.SequenceNode || before == nil || before.Kind != yaml.SequenceNode {
+			continue
+		}
+		rank := map[string]int{}
+		for j, n := range before.Content {
+			if _, ok := rank[identity(n)]; !ok {
+				rank[identity(n)] = j
+			}
+		}
+		var slots []int
+		var known []*yaml.Node
+		for j, n := range list.Content {
+			if _, ok := rank[identity(n)]; ok {
+				slots, known = append(slots, j), append(known, n)
+			}
+		}
+		slices.SortStableFunc(known, func(a, b *yaml.Node) int { return rank[identity(a)] - rank[identity(b)] })
+		for k, j := range slots {
+			list.Content[j] = known[k]
+		}
+	}
 }
 
 // ImportOverride lays the YAML mapping text over the override: a key in both is merged further,
@@ -224,6 +262,10 @@ func identity(n *yaml.Node) string {
 	}
 	b, _ := yaml.Marshal(n)
 	return string(b)
+}
+
+func hasAlias(n *yaml.Node) bool {
+	return n.Kind == yaml.AliasNode || slices.ContainsFunc(n.Content, hasAlias)
 }
 
 // parseRoot reads a YAML mapping (empty text: an empty one).

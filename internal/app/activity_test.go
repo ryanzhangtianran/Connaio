@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -82,6 +83,26 @@ func TestLedger(t *testing.T) {
 	}
 	if len(clients) != 1 || clients[0].Name != "-" || len(policies) != 2 || policies[0].Name != "代理" {
 		t.Fatalf("clients %+v policies %+v", clients, policies)
+	}
+}
+
+// Saving keeps only the totals and hours of an earlier month's days: nothing reads their breakdown.
+func TestLedgerDropsOldBreakdown(t *testing.T) {
+	l := openLedger(filepath.Join(t.TempDir(), "traffic.json"))
+	sep, oct := time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local), time.Date(2026, 10, 1, 12, 0, 0, 0, time.Local)
+	l.add([]Conn{{ID: "a", Chain: "DIRECT", Host: "a.com"}}, sep)
+	l.add([]Conn{{ID: "a", Chain: "DIRECT", Host: "a.com", Upload: 10}}, sep)
+	l.add([]Conn{{ID: "b", Chain: "DIRECT", Host: "b.com"}}, oct)
+	l.add([]Conn{{ID: "b", Chain: "DIRECT", Host: "b.com", Upload: 20}}, oct)
+	if err := l.save(); err != nil {
+		t.Fatal(err)
+	}
+	days := openLedger(l.path).days
+	if d := days["2026-09-30"]; d == nil || d.Direct != 10 || d.Host != nil {
+		t.Fatalf("September's day %+v", d)
+	}
+	if d := days["2026-10-01"]; d == nil || d.Host["b.com"].Direct != 20 {
+		t.Fatalf("October's day %+v", d)
 	}
 }
 
@@ -307,11 +328,14 @@ func TestLedgerMonth(t *testing.T) {
 	}
 }
 
-func TestLedgerTunnelRename(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "traffic.json")
-	os.WriteFile(p, []byte(`{"2026-10-20":{"client":{"隧道 vps":{"direct":0,"proxy":5},"vps":{"direct":1,"proxy":2},"Ghostty":{"direct":3,"proxy":0}}}}`), 0o644)
-	d := openLedger(p).days["2026-10-20"]
-	if len(d.Client) != 2 || d.Client["vps"] != (Split{Direct: 1, Proxy: 7}) || d.Client["Ghostty"].Direct != 3 {
-		t.Errorf("clients: %v", d.Client)
+// The ranking carries the top hosts by proxied traffic too, not only those by total.
+func TestRankUsage(t *testing.T) {
+	m := map[string]Split{"p.com": {Proxy: 1}}
+	for i := range 40 {
+		m[fmt.Sprintf("d%d.com", i)] = Split{Direct: int64(100 + i)}
+	}
+	got := rankUsage(m, nil)
+	if len(got) != 31 || got[0].Name != "d39.com" || !slices.ContainsFunc(got, func(u Usage) bool { return u.Name == "p.com" }) {
+		t.Fatalf("%d rows, first %s: %+v", len(got), got[0].Name, got)
 	}
 }

@@ -118,6 +118,24 @@ func TestSaveVPN(t *testing.T) {
 	}
 }
 
+// Reconnecting a profile's VPN reloads it, leaving no override copy that would hide the subscription's
+// later changes.
+func TestReconnectProfileVPN(t *testing.T) {
+	_, s, _ := startCore(t, "")
+	if _, err := s.store.AddLocal("sub", []byte("proxies:\n  - {name: LAN, type: http, server: 192.168.1.20, port: 7890, connaio-lan: true}\nrules:\n  - IP-CIDR,10.0.0.0/8,LAN,no-resolve\n  - MATCH,DIRECT\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.apply(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReconnectVPN("LAN"); err != nil {
+		t.Fatal(err)
+	}
+	if items, _ := s.UserItems(); len(items.Proxies) != 0 {
+		t.Fatalf("an override copy made: %v", items.Proxies)
+	}
+}
+
 // A VPN node the profile brings is listed as connected and the profile's, without a core.
 func TestProfileVPN(t *testing.T) {
 	store, _ := profile.Open(t.TempDir())

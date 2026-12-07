@@ -92,7 +92,7 @@ func (s *ProfileService) WriteConfig() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.core.ConfigPath(), b, 0o600)
+	return profile.WriteAtomic(s.core.ConfigPath(), b, 0o600) // a torn config.yaml would keep the core down
 }
 
 // apply rebuilds the config, has the core binary validate it, then swaps it in and reloads.
@@ -206,7 +206,12 @@ func (s *ProfileService) added(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if current, _ := s.store.List(); current == id {
-		return s.applyLocked()
+		// one the core rejects goes again: kept as the one in use, the next launch would start with it
+		if err := s.applyLocked(); errors.Is(err, core.ErrInvalid) {
+			return errors.Join(err, s.store.Remove(id))
+		} else if err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -14,6 +14,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+// clearMenu empties the menu for a rebuild. shortcut: submenu items stay in Wails' item map; Destroy
+// would free them but runs on the main thread synchronously (Linux), a deadlock risk under the tray's
+// lock; switch once a rebuild off the lock is tested there.
+func clearMenu(m *application.Menu) { m.Clear() }
+
 // trayColors are the tile behind the cat, one per state (drawing.state): grey while nothing is
 // captured, still solid so it reads on any panel; pink through the system proxy; orange in partial
 // enhancement; purple in enhanced mode.

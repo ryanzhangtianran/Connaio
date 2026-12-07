@@ -418,7 +418,7 @@ func parentApp(c Conn) string {
 			return a
 		}
 	}
-	if len(c.Ancestors) > 0 {
+	if len(c.Ancestors) > 0 || c.Process == "" { // none: a LAN device's, not worth two process-table scans
 		return ""
 	}
 	return parentOf(c.Process)
@@ -465,18 +465,6 @@ func openLedger(path string) *ledger {
 	if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &l.days) != nil {
 		l.days = map[string]*Day{}
 		_ = os.Rename(path, path+".bad") // kept, rather than overwritten by the next save
-	}
-	for _, d := range l.days { // a tunnel's client was "隧道 <name>" until 0.1.23: counted under its name now
-		for k, v := range d.Client {
-			if name, ok := strings.CutPrefix(k, "隧道 "); ok {
-				d.Client[name] = Split{d.Client[name].Direct + v.Direct, d.Client[name].Proxy + v.Proxy}
-				delete(d.Client, k)
-				if d.Icons != nil {
-					d.Icons[name] = "tunnel"
-					delete(d.Icons, k)
-				}
-			}
-		}
 	}
 	return l
 }
@@ -554,8 +542,7 @@ func (l *ledger) totals(now time.Time) (today, month Split) {
 	return today, month
 }
 
-// today is today's traffic by hour, and its top clients, hosts and policies. Ranking the day's
-// maps costs a few sorts, so the last answer is served again until the ledger changes.
+// today is today's traffic by hour, and its top clients, hosts and policies.
 func (l *ledger) today(now time.Time) (hours [24]Split, clients, hosts, policies []Usage) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -564,7 +551,7 @@ func (l *ledger) today(now time.Time) (hours [24]Split, clients, hosts, policies
 	if d == nil {
 		return
 	}
-	return d.Hours, topUsage(d.Client, d.Icons, 20), topUsage(d.Host, nil, 20), topUsage(d.Policy, nil, 20)
+	return d.Hours, rankUsage(d.Client, d.Icons), rankUsage(d.Host, nil), rankUsage(d.Policy, nil)
 }
 
 // month is this month's traffic by day, and its top clients, hosts and policies summed over its days.
@@ -590,7 +577,21 @@ func (l *ledger) month(now time.Time) (days []Split, clients, hosts, policies []
 		sum(policy, d.Policy)
 		maps.Copy(icons, d.Icons) // later days' icons win
 	}
-	return days, topUsage(client, icons, 20), topUsage(host, nil, 20), topUsage(policy, nil, 20)
+	return days, rankUsage(client, icons), rankUsage(host, nil), rankUsage(policy, nil)
+}
+
+// rankUsage is the page's ranking: the 30 largest by total, then the 30 largest by proxied traffic
+// not among them, so 仅代理 isn't ranked from what is mostly direct.
+func rankUsage(m map[string]Split, icons map[string]string) []Usage {
+	const n = 30 // the rows the page shows at most
+	all := topUsage(m, icons, len(m))
+	top, rest := all[:min(len(all), n)], all[min(len(all), n):]
+	slices.SortStableFunc(rest, func(a, b Usage) int { return cmp.Compare(b.Proxy, a.Proxy) })
+	k := slices.IndexFunc(rest, func(u Usage) bool { return u.Proxy == 0 }) // sorted: the rest have none
+	if k < 0 {
+		k = len(rest)
+	}
+	return append(top, rest[:min(k, n)]...) // rest follows top in all: this copies in place
 }
 
 // topUsage is the n largest entries, biggest first (the page can rank by proxied traffic alone).
@@ -628,9 +629,17 @@ func (l *ledger) save() error {
 		return nil
 	}
 	cutoff := time.Now().AddDate(0, 0, -keepDays).Format(time.DateOnly)
+	month := "" // the latest day's month, "2006-01-": a day key before it is an earlier month's
+	for day := range l.days {
+		month = max(month, day[:min(len(day), 8)])
+	}
 	for day, d := range l.days {
 		if day < cutoff {
 			delete(l.days, day)
+			continue
+		}
+		if day < month { // only this month's breakdown is read: older days keep their totals and hours
+			d.Client, d.Host, d.Policy, d.Icons = nil, nil, nil, nil
 			continue
 		}
 		// ponytail: hosts and clients grow without bound in a day; keep the 500 busiest

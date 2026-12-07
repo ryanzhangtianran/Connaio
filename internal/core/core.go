@@ -142,7 +142,7 @@ func (c *Core) Start(ctx context.Context) error {
 	socket := controlAddr(c.Dir)
 
 	cmd := run.Command(bin, append([]string{"-d", c.Dir, "-exit-with-parent"}, controlArgs(socket)...)...) // a crashed GUI takes its core down with it
-	cmd.Stdout, cmd.Stderr = logFile, logFile
+	cmd.Stdout, cmd.Stderr, cmd.Env = logFile, logFile, childEnv()
 	if err := cmd.Start(); err != nil {
 		logFile.Close()
 		return err
@@ -159,13 +159,13 @@ func (c *Core) Start(ctx context.Context) error {
 		stop(cmd, exited)
 		return err
 	}
+	lockControl(socket)
 	c.mu.Lock()
 	c.socket, c.logPath, c.daemon, c.cmd, c.exited = socket, logPath, false, cmd, exited
 	c.mu.Unlock()
 	return nil
 }
 
-// Exited reports whether the GUI's own child is gone (never started, stopped or crashed).
 // Pid is the child core's process id, 0 for none (or the daemon).
 func (c *Core) Pid() int {
 	c.mu.Lock()
@@ -176,6 +176,7 @@ func (c *Core) Pid() int {
 	return c.cmd.Process.Pid
 }
 
+// Exited reports whether the GUI's own child is gone (never started, stopped or crashed).
 func (c *Core) Exited() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -236,6 +237,9 @@ func (c *Core) ConfigPath() string { return filepath.Join(c.Dir, "config.yaml") 
 
 // Validate runs the core's config test on path, returning its message when the config is rejected.
 // Without a deadline it gives up after 30s: the test can download geodata.
+// ErrInvalid is Validate's error: the core rejected the config (not that it couldn't be asked).
+var ErrInvalid = errors.New("配置校验失败")
+
 func (c *Core) Validate(ctx context.Context, path string) error {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
@@ -248,7 +252,7 @@ func (c *Core) Validate(ctx context.Context, path string) error {
 	}
 	out, err := run.CommandContext(ctx, bin, "-t", "-d", c.Dir, "-f", path).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("配置校验失败: %s", problems(string(out)))
+		return fmt.Errorf("%w: %s", ErrInvalid, problems(string(out)))
 	}
 	return nil
 }

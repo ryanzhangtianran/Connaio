@@ -25,6 +25,11 @@ func controlAddr(dir string) string {
 
 func controlArgs(addr string) []string { return []string{"-ext-ctl-unix", addr} }
 
+func childEnv() []string { return nil } // inherit
+
+// lockControl keeps the child's socket to its user: the core makes a non-root one 0666.
+func lockControl(addr string) { _ = os.Chmod(addr, 0o600) }
+
 func dialControl(ctx context.Context, addr string) (net.Conn, error) {
 	return (&net.Dialer{}).DialContext(ctx, "unix", addr)
 }

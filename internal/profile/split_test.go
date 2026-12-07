@@ -56,8 +56,9 @@ reverse-tunnels:
 		t.Fatal(err)
 	}
 	joined, _ := s.Override()
-	if i, j := strings.Index(joined, "10.0.0.0/8"), strings.Index(joined, "DOMAIN,a.com"); i < 0 || j < 0 || i > j {
-		t.Errorf("Connaio's rules first:\n%s", joined)
+	// a save keeps the user's order: a.com stays above the ghostty rule, which would catch it otherwise
+	if i, j, k := strings.Index(joined, "DOMAIN,a.com"), strings.Index(joined, "10.0.0.0/8"), strings.Index(joined, "PROCESS-ANCESTOR"); i < 0 || !(i < j && j < k) {
+		t.Errorf("rules reordered:\n%s", joined)
 	}
 	if !strings.Contains(joined, "enable: true") || !strings.Contains(joined, "use-system-resolvers: true") {
 		t.Errorf("dns merged back:\n%s", joined)

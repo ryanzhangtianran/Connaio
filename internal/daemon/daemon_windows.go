@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/ryanzhangtianran/Connaio/internal/run"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 )
@@ -48,6 +49,7 @@ func installScript(core, stage string) string {
 		// ProgramData lets any user make a folder there, then own it: whoever made this one first
 		// could swap the file the service runs as SYSTEM. Administrators own it, users only read
 		// (by SID: the names are localised)
+		"icacls " + q(Dir) + " /reset /T /C >nul || exit /b 1", // drops explicit grants a user added to a folder made beforehand
 		"icacls " + q(Dir) + " /setowner *S-1-5-32-544 /T /C >nul || exit /b 1",
 		"icacls " + q(Dir) + " /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /T /C >nul || exit /b 1",
 		"if not exist " + q(filepath.Join(Dir, "config.yaml")) + " copy /Y " + q(filepath.Join(stage, "config.yaml")) + " " + q(filepath.Join(Dir, "config.yaml")) + " >nul || exit /b 1",
@@ -64,11 +66,22 @@ func installScript(core, stage string) string {
 	binPath := q(`\"` + exe + `\" -d \"` + Dir + `\" -ext-ctl-pipe ` + Socket)
 	lines = append(lines,
 		"sc query "+Service+" >nul 2>&1 && (sc config "+Service+" binPath= "+binPath+" start= auto >nul || exit /b 1) || (sc create "+Service+" binPath= "+binPath+" start= auto DisplayName= \"Connaio Core\" >nul || exit /b 1)",
+		// the API pipe's default ACL lets every local user drive this SYSTEM core: only SYSTEM and the installing user
+		"reg add "+q(`HKLM\SYSTEM\CurrentControlSet\Services\`+Service)+" /v Environment /t REG_MULTI_SZ /d "+q("LISTEN_NAMEDPIPE_SDDL="+pipeSDDL())+" /f >nul || exit /b 1",
 		"sc start "+Service+" >nul || exit /b 1")
 	if exe == core {
 		lines = append(lines, "del /F /Q "+q(Helper)+" >nul 2>&1", "del /F /Q "+q(filepath.Join(Dir, "wintun.dll"))+" >nul 2>&1")
 	}
 	return strings.Join(lines, "\r\n") + "\r\n"
+}
+
+// pipeSDDL lets SYSTEM and this (unelevated) user, whose GUI drives the service, open its API pipe.
+func pipeSDDL() string {
+	sddl := "D:P(A;;GA;;;SY)"
+	if u, err := user.Current(); err == nil {
+		sddl += "(A;;GRGW;;;" + u.Uid + ")" // Uid is the SID on Windows
+	}
+	return sddl
 }
 
 func uninstallScript() string {

@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"github.com/ryanzhangtianran/Connaio/internal/run"
 	"net"
 	"os"
@@ -15,16 +17,26 @@ import (
 
 const coreExe = "connaio-core.exe"
 
-// controlAddr is the child's named pipe, one per user: the core takes -ext-ctl-pipe on Windows.
+// controlAddr is the child's named pipe, the core takes -ext-ctl-pipe on Windows. Its name is random
+// per start: a predictable one could be taken first by another user, who would then get the config.
 func controlAddr(string) string {
-	name := "connaio"
-	if u, err := user.Current(); err == nil {
-		name += "-" + strings.ReplaceAll(strings.ToLower(u.Username), `\`, "-")
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return `\\.\pipe\connaio-` + hex.EncodeToString(b)
+}
+
+// childEnv limits the child's pipe to this user (the core's default lets every local user in).
+func childEnv() []string {
+	u, err := user.Current()
+	if err != nil {
+		return nil
 	}
-	return `\\.\pipe\` + name
+	return append(os.Environ(), "LISTEN_NAMEDPIPE_SDDL=D:P(A;;GA;;;SY)(A;;GA;;;"+u.Uid+")")
 }
 
 func controlArgs(addr string) []string { return []string{"-ext-ctl-pipe", addr} }
+
+func lockControl(string) {} // the pipe's ACL is set by childEnv
 
 // dialControl reaches the core's named pipe.
 func dialControl(ctx context.Context, addr string) (net.Conn, error) {

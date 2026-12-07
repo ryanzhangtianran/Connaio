@@ -7,10 +7,16 @@ export const place = (i: IPInfo) => [i.city || i.region || i.country, i.code].fi
 export const flag = (code: string) => (code.length === 2 ? String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1a5 + c.charCodeAt(0))) : "");
 export const fullPlace = (i: IPInfo) => [...new Set([i.city, i.region, i.country].filter(Boolean))].join(", ");
 
-// exitIPs caches each policy's exit lookup for the session, a failed one dropped so it is asked again.
-// ponytail: no expiry; a node whose address changes shows the old one until the app restarts.
-const exitIPs: Record<string, Promise<IPInfo>> = {};
-export const exitIP = (policy: string) => (exitIPs[policy] ??= ToolService.ExitIP(policy).catch((e) => { delete exitIPs[policy]; throw e; }));
+// exitIPs caches each policy's exit lookup for 10 minutes, a failed one dropped so it is asked again:
+// DIRECT's exit changes with the network (home to office), a node's with its address.
+const exitIPs: Record<string, { at: number; ip: Promise<IPInfo> }> = {};
+export const exitIP = (policy: string) => {
+  const hit = exitIPs[policy];
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.ip;
+  const ip = ToolService.ExitIP(policy).catch((e) => { delete exitIPs[policy]; throw e; });
+  exitIPs[policy] = { at: Date.now(), ip };
+  return ip;
+};
 
 export const invalidateExitIP = (policy: string) => { delete exitIPs[policy]; };
 

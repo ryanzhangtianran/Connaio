@@ -108,7 +108,7 @@ func newTrayMenu(t *trayMenu) {
 	// nothing seen would change: the process rows while the menu is closed (they fill in within a
 	// second of it opening), the menu bar while its speed reads the same or isn't shown.
 	t.svc.monitor.onSample = func(conns []Conn, deltas map[string]int64) {
-		if trayTracksOpen && !t.open.Load() {
+		if runtime.GOOS != "darwin" || trayTracksOpen && !t.open.Load() { // the rows are shown on macOS only
 			return
 		}
 		t.offer(func() { t.takeTraffic(); t.rows = processRows(conns, deltas, t.lastActive, time.Now()); t.showRows() })
@@ -643,7 +643,7 @@ func (t *trayMenu) showRows() {
 // build lays the menu out afresh; called with the lock held, or before the app runs.
 func (t *trayMenu) build(groups []Group, list Profiles, vpns map[string]string, apps []partialApp) {
 	m := t.menu
-	m.Clear()
+	clearMenu(m)
 	quality := t.details[t.qualityItem] // kept across the rebuild
 	t.details, t.icons = map[*application.MenuItem]string{}, map[*application.MenuItem]string{}
 	submenu := func(label string) (*application.Menu, *application.MenuItem) {

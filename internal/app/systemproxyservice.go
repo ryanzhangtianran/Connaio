@@ -213,6 +213,7 @@ func (s *SystemProxyService) guard(read bool) {
 func (s *SystemProxyService) ServiceShutdown() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.enabled = false // in memory only: a guard tick still running would set it again on a closing port
 	if s.port == 0 && !s.settings.Get().SystemProxy {
 		return nil
 	}

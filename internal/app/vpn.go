@@ -290,6 +290,9 @@ func (s *ProfileService) ReconnectVPN(name string) error {
 		return s.core.Do(ctx, http.MethodPost, "/ruijie/reconnect", map[string]string{"name": name}, nil)
 	}
 	v := active[i]
+	if v.Profile { // reloading restarts it; SetVPN would freeze an override copy over the subscription's node
+		return s.apply()
+	}
 	if err := s.RemoveVPN(name); err != nil {
 		return err
 	}

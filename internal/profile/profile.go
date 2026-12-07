@@ -79,6 +79,17 @@ func Open(dir string) (*Store, error) {
 	return s, nil
 }
 
+// Reload reads index.json again, after a restore replaced profiles/ underneath this store: a save
+// from the old index would list profiles whose files are gone.
+func (s *Store) Reload() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.index.Current, s.index.Profiles = "", nil
+	if b, err := os.ReadFile(s.path("index.json")); err == nil {
+		_ = json.Unmarshal(b, &s.index)
+	}
+}
+
 // WriteAtomic writes data to a temporary file next to path, synced, and renames it in, so a crash
 // or power loss mid-write leaves the old file rather than a torn one; a temporary file of its own,
 // so two writes of the same path at once (an edit and a subscription update) never share one.
@@ -202,22 +213,6 @@ func (s *Store) Remove(id string) error {
 	return s.save()
 }
 
-// Rename sets a profile's name, as listed and in the menu bar; an update keeps it.
-func (s *Store) Rename(id, name string) error {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return errors.New("名称不能为空")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := slices.IndexFunc(s.index.Profiles, func(p Profile) bool { return p.ID == id })
-	if i < 0 {
-		return fmt.Errorf("profile %s not found", id)
-	}
-	s.index.Profiles[i].Name = name
-	return s.save()
-}
-
 // Edit sets a profile's name and, for a subscription, its link and auto-update hours (0: never), which
 // its provider's header no longer overrides; the new link is fetched at the next update.
 func (s *Store) Edit(id, name, link string, interval int) error {
@@ -315,6 +310,9 @@ func (s *Store) SetOverride(content string) error {
 	if _, err := parseMap([]byte(content)); err != nil {
 		return fmt.Errorf("覆写不是有效的 YAML 字典: %w", err)
 	}
+	if _, err := parseRoot(content); err != nil { // "---" or "~" alone: parseMap takes it, every later edit wouldn't
+		return fmt.Errorf("覆写不是有效的 YAML 字典: %w", err)
+	}
 	return WriteAtomic(s.path("override.yaml"), []byte(content), 0o600) // holds tunnel keys and proxy passwords
 }
 
@@ -408,9 +406,12 @@ func fetch(c *http.Client, url string) ([]byte, *Usage, int, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, nil, 0, fmt.Errorf("下载订阅: %s", resp.Status)
 	}
-	content, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	content, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20+1))
 	if err != nil {
 		return nil, nil, 0, err
+	}
+	if len(content) > 32<<20 { // cut short, it could still parse, its last rules silently gone
+		return nil, nil, 0, errors.New("订阅超过 32 MB")
 	}
 	if err := validate(content); err != nil {
 		return nil, nil, 0, err

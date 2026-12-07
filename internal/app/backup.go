@@ -116,7 +116,7 @@ func restoreBackup(dir string, data []byte) error {
 	}
 	_ = os.RemoveAll(old)
 	if b, ok := files["settings.json"]; ok {
-		return profile.WriteAtomic(filepath.Join(dir, "settings.json"), b, 0o644)
+		return profile.WriteAtomic(filepath.Join(dir, "settings.json"), b, 0o600)
 	}
 	return nil
 }
@@ -154,6 +154,7 @@ func (s *SettingsService) ImportBackup() error {
 	if err := restoreBackup(s.core.core.Dir, data); err != nil {
 		return err
 	}
-	s.settings.reload() // or the settings this run still holds would be saved over the restored ones as it quits
+	s.settings.reload()   // or the settings this run still holds would be saved over the restored ones as it quits
+	s.core.store.Reload() // likewise the profile index, by a subscription update still running
 	return restartApp()
 }

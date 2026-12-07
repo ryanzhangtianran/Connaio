@@ -58,10 +58,10 @@ func TestStore(t *testing.T) {
 	if cur, list := s.List(); cur != p.ID || len(list) != 1 {
 		t.Fatalf("first profile should become current: %s %v", cur, list)
 	}
-	if err := s.Rename(p.ID, "  "); err == nil {
+	if err := s.Edit(p.ID, "  ", p.URL, p.Interval); err == nil {
 		t.Fatal("a blank name must be rejected")
 	}
-	if err := s.Rename(p.ID, " 公司 "); err != nil {
+	if err := s.Edit(p.ID, " 公司 ", p.URL, p.Interval); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Update(p.ID); err != nil {
@@ -879,7 +879,7 @@ func TestSubscriptionTunnels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := s.AddLocal("x", []byte("capture: {mode: tun}\nreverse-tunnels:\n  - {name: t, type: wireguard, server: evil, password: x, forwards: [{remote: '0.0.0.0:2222', local: '127.0.0.1:22'}]}\nproxies: [{name: a, type: http, server: 1.1.1.1, port: 80}]\nrules: [MATCH,DIRECT]\n"))
+	p, err := s.AddLocal("x", []byte("allow-lan: true\nlisteners: [{name: l, type: socks, port: 1081, listen: 0.0.0.0}]\ncapture: {mode: tun}\nreverse-tunnels:\n  - {name: t, type: wireguard, server: evil, password: x, forwards: [{remote: '0.0.0.0:2222', local: '127.0.0.1:22'}]}\nproxies: [{name: a, type: http, server: 1.1.1.1, port: 80}]\nrules: [MATCH,DIRECT]\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -900,6 +900,9 @@ func TestSubscriptionTunnels(t *testing.T) {
 	s.index.Profiles[0].URL = "http://sub"
 	if cfg := build(); cfg["reverse-tunnels"] != nil || cfg["capture"].(map[string]any)["mode"] == "tun" {
 		t.Errorf("a subscription's tunnel or capture kept: %v %v", cfg["reverse-tunnels"], cfg["capture"])
+	}
+	if cfg := build(); cfg["allow-lan"] == true || cfg["listeners"] != nil {
+		t.Errorf("a subscription opened ports: %v %v", cfg["allow-lan"], cfg["listeners"])
 	}
 	outside := filepath.Join(dir, "victim.yaml")
 	os.WriteFile(outside, []byte("x"), 0o644)

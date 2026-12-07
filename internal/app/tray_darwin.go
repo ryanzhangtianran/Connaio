@@ -369,5 +369,9 @@ const trayTracksOpen = true
 // traySpeed: the menu bar item shows the speed, unless hidden in the settings (showTray).
 const traySpeed = true
 
+// clearMenu empties the menu for a rebuild, releasing every item, submenus' too: Clear forgets the
+// top level only, and the native items and their click closures of each rebuild would pile up.
+func clearMenu(m *application.Menu) { m.Destroy() }
+
 // menuRebuilt has nothing to do: the menu bar shows the menu itself, rebuilt in place.
 func menuRebuilt(*application.SystemTray, *application.Menu) {}

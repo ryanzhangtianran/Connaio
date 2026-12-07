@@ -74,5 +74,5 @@ func (f *settingsFile) Update(change func(*Settings)) error {
 	if err != nil {
 		return err
 	}
-	return profile.WriteAtomic(f.path, b, 0o644)
+	return profile.WriteAtomic(f.path, b, 0o600) // VPN passwords and keys
 }
