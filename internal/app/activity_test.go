@@ -285,6 +285,22 @@ func TestClientOfSystemService(t *testing.T) {
 	if n, i := clientOf(Conn{Process: "claude", Path: claudeCode, Ancestors: []string{"/Applications/Claude.app/Contents/Helpers/disclaimer", "/Applications/Claude.app/Contents/MacOS/Claude"}}); n != "Claude" || i != "/Applications/Claude.app" {
 		t.Errorf("a bundle started by another app: %q %q, want Claude", n, i)
 	}
+	if n, i := clientOf(Conn{Process: "claude", Path: claudeCode, Ancestors: []string{claudeCode, "/Applications/Claude.app/Contents/MacOS/Claude"}}); n != "Claude" || i != "/Applications/Claude.app" {
+		t.Errorf("a nested helper bundle child: %q %q, want Claude", n, i)
+	}
+	if n, _ := clientOf(Conn{Process: "claude", Path: claudeCode, Ancestors: []string{"/sbin/launchd"}}); n != "Claude" {
+		t.Errorf("a detached Application Support helper bundle: %q, want Claude", n)
+	}
+	if n, i := clientOf(Conn{Process: cmd, Path: "/opt/homebrew/bin/" + cmd, Ancestors: []string{claudeCode, "/Applications/Claude.app/Contents/MacOS/Claude"}}); n != "Claude" || i != "/Applications/Claude.app" {
+		t.Errorf("a command spawned by a helper bundle: %q %q, want Claude", n, i)
+	}
+	// Historical traffic.json with a split lowercase "claude" entry merges into "Claude" on load.
+	lpath := filepath.Join(t.TempDir(), "traffic.json")
+	_ = os.WriteFile(lpath, []byte(`{"2026-12-06":{"client":{"Claude":{"direct":100,"proxy":200},"claude":{"direct":10,"proxy":20}},"icons":{"Claude":"/Applications/Claude.app","claude":"/Users/x/Library/Application Support/Claude/claude-code/2.1.331/5cdc5c10ac5c/claude.app"}}}`), 0o600)
+	ld := openLedger(lpath)
+	if got := ld.days["2026-12-06"].Client; len(got) != 1 || got["Claude"] != (Split{Direct: 110, Proxy: 220}) {
+		t.Errorf("ledger foldSupportApps: got %+v", got)
+	}
 	if n, _ := clientOf(Conn{Process: cmd, Path: "/opt/homebrew/bin/" + cmd, Ancestors: []string{"/usr/sbin/cron"}}); n != name {
 		t.Errorf("a command with no app among its ancestors: %q, want %q", n, name)
 	}

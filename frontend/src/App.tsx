@@ -137,15 +137,15 @@ export default function App() {
   return (
     <div className="app">
       <ErrorBoundary>
+      <div className="drag-strip" onDoubleClick={() => platform === "linux" && Window.ToggleMaximise()} />
       <nav className="sidebar">
-        {pages.map((p) => (
-          <button key={p.key} className={`item ${p.key === current ? "active" : ""}`} aria-current={p.key === current ? "page" : undefined} onClick={() => setCurrent(p.key)}><NavIcon page={p.key} />{p.title}</button>
-        ))}
-      </nav>
-      <main className="main">
-        <div className="topbar" onDoubleClick={(e) => platform === "linux" && (e.target === e.currentTarget || (e.target as Element).classList.contains("topbar-spacer")) && Window.ToggleMaximise()}>
-          <div className="topbar-spacer" />
-          <EventsButton />
+        {(platform === "linux" || platform === "windows") && <WindowButtons />}
+        <div className="sidebar-nav">
+          {pages.map((p) => (
+            <button key={p.key} className={`item ${p.key === current ? "active" : ""}`} aria-current={p.key === current ? "page" : undefined} onClick={() => setCurrent(p.key)}><NavIcon page={p.key} />{p.title}</button>
+          ))}
+        </div>
+        <div className="sidebar-foot">
           <button
             className={`pill ${sysProxy ? "active" : ""}`}
             aria-pressed={sysProxy}
@@ -169,8 +169,10 @@ export default function App() {
             <span className={`dot ${enhanced === "tun" ? "on" : enhanced === "process-tun" ? "part" : ""}`} />
             {enhancedBusy ? "切换中…" : enhanced === "process-tun" ? words.partial : words.enhanced}
           </button>
-          {(platform === "linux" || platform === "windows") && <WindowButtons />}
+          <EventsButton />
         </div>
+      </nav>
+      <main className="main">
         <div className="page">
           {/* the core stopped: why, and the way back, above whichever page is shown */}
           {!status.running && status.error && (

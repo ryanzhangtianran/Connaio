@@ -388,17 +388,23 @@ func clientOf(c Conn) (name, icon string) {
 	}
 	name, icon = c.Process, c.Path
 	if b := bundleOf(c.Path); b != "" {
-		if p := bundleOf(parentApp(c)); p != "" {
+		if p := bundleOf(parentApp(c, b)); p != "" {
 			b = p // a bundle another app started counts towards it: Claude Code's own claude.app is Claude's
 		}
 		icon, name = b, strings.TrimSuffix(filepath.Base(b), ".app")
+		if ownerName, ownerIcon := supportApp(b); ownerName != "" {
+			name, icon = ownerName, ownerIcon
+		}
 	} else if app := appName(c.Path); app != "" {
 		name = app // Linux: the installed application the executable belongs to (chrome is Google Chrome)
-	} else if p := parentApp(c); p != "" {
+	} else if p := parentApp(c, ""); p != "" {
 		b := bundleOf(p)
 		icon = cmp.Or(b, p)
 		if b != "" {
 			name = strings.TrimSuffix(filepath.Base(b), ".app")
+			if ownerName, ownerIcon := supportApp(b); ownerName != "" {
+				name, icon = ownerName, ownerIcon
+			}
 		}
 		name = cmp.Or(appName(p), name) // a command counts towards the application it was started from
 	} else if runtime.GOOS == "darwin" && name != "" {
@@ -409,14 +415,62 @@ func clientOf(c Conn) (name, icon string) {
 	return cmp.Or(name, c.Source, "-"), icon
 }
 
+// supportApp maps a helper .app nested inside Library/Application Support/<Owner>/... (such as
+// Claude Desktop's claude-code/.../claude.app when detached or reparented to launchd) back to its
+// owning application, when <Owner>.app is installed or matches the bundle name case-insensitively.
+func supportApp(bundle string) (name, icon string) {
+	_, rest, ok := strings.Cut(bundle, "/Library/Application Support/")
+	if !ok {
+		return "", ""
+	}
+	owner, _, ok := strings.Cut(rest, "/")
+	if !ok || owner == "" {
+		return "", ""
+	}
+	base := strings.TrimSuffix(filepath.Base(bundle), ".app")
+	app := installedApp(owner)
+	if app == "" && !strings.EqualFold(owner, base) {
+		return "", ""
+	}
+	return owner, cmp.Or(app, bundle)
+}
+
+func installedApp(name string) string {
+	candidates := []string{filepath.Join("/Applications", name+".app")}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		candidates = append(candidates, filepath.Join(home, "Applications", name+".app"))
+	}
+	for _, p := range candidates {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
 // parentApp is the application c's process was started from: the nearest of the ancestors the core
-// read when the connection opened that is one, or else, from a core that reports none, one looked
-// up by name now, which misses a command that has already exited.
-func parentApp(c Conn) string {
+// read when the connection opened that is one (skipping selfBundle and preferring an outer app
+// bundle over a helper bundle inside Library/Application Support/), or else, from a core that
+// reports none, one looked up by name now, which misses a command that has already exited.
+func parentApp(c Conn, selfBundle string) string {
+	var helper string
 	for _, a := range c.Ancestors {
-		if bundleOf(a) != "" && !systemDaemon(a) || appName(a) != "" {
+		b := bundleOf(a)
+		if b != "" && b != selfBundle && !systemDaemon(a) {
+			if owner, _ := supportApp(b); owner != "" {
+				if helper == "" {
+					helper = a
+				}
+				continue
+			}
 			return a
 		}
+		if b == "" && appName(a) != "" {
+			return a
+		}
+	}
+	if helper != "" {
+		return helper
 	}
 	if len(c.Ancestors) > 0 || c.Process == "" { // none: a LAN device's, not worth two process-table scans
 		return ""
@@ -466,7 +520,36 @@ func openLedger(path string) *ledger {
 		l.days = map[string]*Day{}
 		_ = os.Rename(path, path+".bad") // kept, rather than overwritten by the next save
 	}
+	l.foldSupportApps()
 	return l
+}
+
+// foldSupportApps merges previously recorded helper bundles (e.g. Claude's claude.app stored under
+// "claude") into their owning application so historical traffic in traffic.json doesn't split.
+func (l *ledger) foldSupportApps() {
+	for _, d := range l.days {
+		if d == nil || len(d.Client) == 0 {
+			continue
+		}
+		for name, sp := range d.Client {
+			owner, ownerIcon := supportApp(d.Icons[name])
+			if owner == "" || owner == name {
+				continue
+			}
+			v := d.Client[owner]
+			v.Direct += sp.Direct
+			v.Proxy += sp.Proxy
+			d.Client[owner] = v
+			delete(d.Client, name)
+			if d.Icons != nil {
+				if d.Icons[owner] == "" {
+					d.Icons[owner] = ownerIcon
+				}
+				delete(d.Icons, name)
+			}
+			l.dirty = true
+		}
+	}
 }
 
 // add counts what each connection moved since the last call, and returns those deltas by connection
