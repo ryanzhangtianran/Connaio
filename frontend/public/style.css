@@ -631,11 +631,8 @@ tr.muted td.rule-actions { text-decoration: none; }
 .profiles-page .plist-rows { max-height: clamp(88px, 16vh, 156px); overflow-y: auto; }
 .resource-rows { max-height: clamp(80px, 15vh, 144px); overflow-y: auto; border-top: 1px solid var(--line); }
 .profiles-page .config-card { flex: 1; min-height: 160px; display: flex; flex-direction: column; }
-.config-bar { flex: none; border-top: 0; border-bottom: 1px solid var(--line); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-.config-bar::-webkit-scrollbar { display: none; }
-.config-bar .seg { flex: none; }
-.config-bar .seg button { height: 20px; padding: 0 9px; font-size: 12px; }
-.config-search { flex: 0 1 160px; min-width: 84px; height: 24px; font-size: 12px; }
+.config-bar { flex: none; border-top: 0; border-bottom: 1px solid var(--line); }
+.config-search { flex: 0 1 180px; min-width: 96px; height: 24px; font-size: 12px; }
 .config-hits { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .config-split { flex: 1; min-height: 0; display: flex; overflow: hidden; }
 .config-toc {
@@ -657,7 +654,7 @@ tr.muted td.rule-actions { text-decoration: none; }
   margin-left: 3px; transition: transform 0.12s;
 }
 .toc-caret.open::before { transform: rotate(90deg); margin-left: 0; margin-top: 3px; }
-.toc-spacer { width: 12px; flex: none; }
+.toc-spacer { width: 18px; flex: none; }
 .toc-btn {
   flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px;
   border: 0; background: none; padding: 4px 6px 4px 2px; text-align: left; font-size: 12px; cursor: pointer;
@@ -1145,8 +1142,7 @@ tr.muted td.rule-actions { text-decoration: none; }
   .profile-name-input { width: 104px; }
   .plist-usage { width: 124px; }
   .config-toc { width: 144px; }
-  .config-bar .seg button { padding: 0 7px; font-size: 11px; }
-  .config-search { flex: 0 1 116px; min-width: 68px; }
+  .config-search { flex: 0 1 130px; min-width: 72px; }
 
   .setting-row { gap: 12px; }
   .grouped .settings-group > .setting-row { padding: 10px 14px; }

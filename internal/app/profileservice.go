@@ -246,6 +246,20 @@ func (s *ProfileService) BuiltContent(id string) (string, error) {
 	return string(b), nil
 }
 
+// SetBuiltContent saves edits to the merged YAML returned by BuiltContent, writing only the
+// changed keys into the override (for the active profile) or into that profile, validating and
+// rolling back automatically if the core rejects the result.
+func (s *ProfileService) SetBuiltContent(id, content string) error {
+	enhanced := s.settings.Get().Enhanced && (headless || s.core.Daemon())
+	current, _ := s.store.List()
+	if id != "" && id != current {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.store.ApplyBuilt(id, enhanced, content)
+	}
+	return s.edit(func() error { return s.store.ApplyBuilt(id, enhanced, content) })
+}
+
 // SetContent saves a hand-edited profile; for the profile in use it is applied, and restored if the
 // core rejects it.
 func (s *ProfileService) SetContent(id, content string) error {

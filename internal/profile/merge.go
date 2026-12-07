@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -58,6 +59,117 @@ func (s *Store) BuildFor(id string, enhanced bool) ([]byte, error) {
 		cfg["reverse-tunnels"] = slices.DeleteFunc(slices.Clone(tunnels), func(t any) bool { m, _ := t.(map[string]any); return m["type"] != "wireguard" })
 	}
 	return yaml.Marshal(cfg)
+}
+
+// ApplyBuilt persists edits made directly to the merged YAML returned by BuildFor.
+// For the active profile (or when id is empty), only keys that changed relative to the current
+// merged config are written into the override so untouched GUI overrides (VPNs, tunnels, enhanced
+// processes, etc.) stay intact across subscription updates. For a non-active profile, only changed
+// keys are patched onto that profile's own YAML.
+func (s *Store) ApplyBuilt(id string, enhanced bool, content string) error {
+	nextCfg, err := parseMap([]byte(content))
+	if err != nil {
+		return fmt.Errorf("配置无效: %w", err)
+	}
+	prevBytes, err := s.BuildFor(id, enhanced)
+	if err != nil {
+		return err
+	}
+	prevCfg, err := parseMap(prevBytes)
+	if err != nil {
+		return err
+	}
+	if reflect.DeepEqual(prevCfg, nextCfg) {
+		return nil
+	}
+	s.mu.Lock()
+	current := s.index.Current
+	s.mu.Unlock()
+	if id != "" && id != current {
+		rawText, err := s.Content(id)
+		if err != nil {
+			return err
+		}
+		rawCfg, err := parseMap([]byte(rawText))
+		if err != nil {
+			return err
+		}
+		patchDiff(rawCfg, prevCfg, nextCfg, false)
+		b, err := yaml.Marshal(rawCfg)
+		if err != nil {
+			return err
+		}
+		return s.SetContent(id, string(b))
+	}
+	ovText, err := s.Override()
+	if err != nil {
+		return err
+	}
+	ov := map[string]any{}
+	if strings.TrimSpace(ovText) != "" {
+		if ov, err = parseMap([]byte(ovText)); err != nil {
+			return fmt.Errorf("覆写无效: %w", err)
+		}
+	}
+	patchDiff(ov, prevCfg, nextCfg, true)
+	if len(ov) == 0 {
+		return s.SetOverride("")
+	}
+	b, err := yaml.Marshal(ov)
+	if err != nil {
+		return err
+	}
+	return s.SetOverride(string(b))
+}
+
+var listOverrideHelpers = map[string][]string{
+	"rules":        {"prepend-rules", "append-rules", "remove-rules"},
+	"proxies":      {"prepend-proxies", "append-proxies", "patch-proxies", "remove-proxies"},
+	"proxy-groups": {"prepend-proxy-groups", "append-proxy-groups", "replace-proxy-groups", "group-members", "remove-proxy-groups"},
+}
+
+// patchDiff applies only the differences between prev and next onto dst.
+// When isOverride is true, editing a merged list (rules/proxies/proxy-groups) clears its
+// prepend/append/patch/remove helpers so the merged output matches next verbatim.
+func patchDiff(dst, prev, next map[string]any, isOverride bool) {
+	for k, nv := range next {
+		pv, existed := prev[k]
+		if existed && reflect.DeepEqual(pv, nv) {
+			continue
+		}
+		if isOverride {
+			for _, h := range listOverrideHelpers[k] {
+				delete(dst, h)
+			}
+		}
+		if nm, ok := nv.(map[string]any); ok {
+			if pm, ok := pv.(map[string]any); ok {
+				dm, ok := dst[k].(map[string]any)
+				if !ok {
+					dm = map[string]any{}
+				}
+				patchDiff(dm, pm, nm, false)
+				if len(dm) > 0 {
+					dst[k] = dm
+				} else {
+					delete(dst, k)
+				}
+				continue
+			}
+		}
+		dst[k] = nv
+	}
+	for k := range prev {
+		if _, ok := next[k]; ok {
+			continue
+		}
+		if isOverride {
+			for _, h := range listOverrideHelpers[k] {
+				delete(dst, h)
+			}
+		}
+		delete(dst, k)
+	}
 }
 
 // LoginKey marks a profile's VPN node that is signed in by hand, on the VPN page or with connaio

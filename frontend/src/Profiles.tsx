@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Clipboard } from "@wailsio/runtime";
 import { CoreService, ProfileService, SettingsService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
-import type { Offer, OverrideParts, Profiles as ProfilesData, Resource } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
+import type { Offer, Profiles as ProfilesData, Resource } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import type { Profile } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/profile";
-import { ago, copyText, errText, plain, sizeText, words } from "./format";
+import { ago, errText, plain, sizeText, words } from "./format";
 import { on, useConfirm } from "./hooks";
 import Dialog from "./Dialog";
-import { Seg } from "./Settings";
 import { highlightYaml } from "./yamlHighlight";
 
 const host = (url: string) => { try { return new URL(url).host; } catch { return url; } };
@@ -173,15 +172,9 @@ export default function Profiles() {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [link, setLink] = useState("");
-  const [view, setView] = useState<"built" | "raw" | "override">("built");
-  const [part, setPart] = useState<keyof OverrideParts>("clash");
   const [built, setBuilt] = useState<{ id: string; text: string }>({ id: "", text: "" });
-  const [saved, setSaved] = useState<{ id: string; text: string }>({ id: "", text: "" });
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [overrideParts, setOverrideParts] = useState<OverrideParts>({ clash: "", connaio: "" });
-  const [overrideSaved, setOverrideSaved] = useState<OverrideParts>({ clash: "", connaio: "" });
-  const [rev, setRev] = useState(0); // bumped when settings/overrides change so 生效配置 refreshes
-  const [copied, setCopied] = useState(false);
+  const [rev, setRev] = useState(0); // bumped when settings/overrides change so the merged config refreshes
   const [loadingContent, setLoadingContent] = useState(false);
   const [showToc, setShowToc] = useState(true);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -199,19 +192,14 @@ export default function Profiles() {
 
   const loadResources = () => CoreService.Resources().then((r) => setResources(r ?? []), () => setResources([]));
   const load = useCallback(() => ProfileService.Profiles().then(setData), []);
-  const loadParts = useCallback(() => ProfileService.OverrideParts().then((p) => { setOverrideParts(p); setOverrideSaved(p); }), []);
-  const overrideDirty = overrideParts.clash !== overrideSaved.clash || overrideParts.connaio !== overrideSaved.connaio;
-  const overrideDirtyRef = useRef(overrideDirty);
-  overrideDirtyRef.current = overrideDirty;
 
   useEffect(() => {
     load();
-    loadParts();
     loadResources();
     // a provider's 一键导入 fills the add box: the user adds it
     const offer = (o: Offer | null) => { if (o) { setAdding(true); setLink(o.url); setName(o.name); } };
     ProfileService.Offered().then(offer);
-    const refresh = () => { setRev((n) => n + 1); if (!overrideDirtyRef.current) loadParts(); };
+    const refresh = () => setRev((n) => n + 1);
     const offs = [
       on("profiles", (d) => { setData(d); loadResources(); refresh(); }),
       on("setting", refresh),
@@ -219,7 +207,7 @@ export default function Profiles() {
       on("offer", () => ProfileService.Offered().then(offer)),
     ];
     return () => offs.forEach((off) => off());
-  }, [load, loadParts]);
+  }, [load]);
 
   const list = data.profiles ?? [];
   const selected = list.find((p) => p.id === sel);
@@ -228,44 +216,24 @@ export default function Profiles() {
   const activeUpdated = activeProfile?.updatedAt ?? 0;
 
   useEffect(() => {
-    if (!activeId) { setSaved({ id: "", text: "" }); return; }
     let cancelled = false;
     setLoadingContent(true);
-    ProfileService.Content(activeId)
+    ProfileService.BuiltContent(activeId)
       .then((text) => {
         if (cancelled) return;
-        setSaved({ id: activeId, text });
+        setBuilt({ id: activeId, text });
         setDrafts((d) => (d[activeId] === text ? (({ [activeId]: _, ...rest }) => rest)(d) : d));
       })
       .catch((e) => { if (!cancelled) setError({ key: "content", text: errText(e, "读取配置失败") }); })
       .finally(() => { if (!cancelled) setLoadingContent(false); });
     return () => { cancelled = true; };
-  }, [activeId, activeUpdated]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoadingContent(true);
-    ProfileService.BuiltContent(activeId)
-      .then((text) => { if (!cancelled) setBuilt({ id: activeId, text }); })
-      .catch((e) => { if (!cancelled) setError({ key: "content", text: errText(e, "生成生效配置失败") }); })
-      .finally(() => { if (!cancelled) setLoadingContent(false); });
-    return () => { cancelled = true; };
   }, [activeId, activeUpdated, rev]);
 
-  const savedText = saved.id === activeId ? saved.text : "";
-  const rawText = activeId && activeId in drafts ? drafts[activeId] : savedText;
-  const rawDirty = !!activeId && activeId in drafts && drafts[activeId] !== savedText;
-  const builtText = built.id === activeId ? built.text : "";
-  const readOnly = view === "built";
-  const text = view === "built" ? builtText : view === "raw" ? rawText : overrideParts[part];
-  const dirty = view === "raw" ? rawDirty : view === "override" ? overrideDirty : false;
+  const savedText = built.id === activeId ? built.text : "";
+  const text = activeId in drafts ? drafts[activeId] : savedText;
+  const dirty = activeId in drafts && drafts[activeId] !== savedText;
 
   const setText = (next: string) => {
-    if (view === "override") {
-      setOverrideParts((p) => ({ ...p, [part]: next }));
-      return;
-    }
-    if (view !== "raw" || !activeId) return;
     setDrafts((d) => {
       if (next === savedText) {
         if (!(activeId in d)) return d;
@@ -294,12 +262,12 @@ export default function Profiles() {
     return out;
   }, [text, search]);
 
-  useEffect(() => { setMatchIdx(-1); }, [search, activeId, view, part]);
+  useEffect(() => { setMatchIdx(-1); }, [search, activeId]);
   useEffect(() => {
     if (editorRef.current) { editorRef.current.scrollTop = 0; editorRef.current.scrollLeft = 0; }
     if (hlRef.current) { hlRef.current.scrollTop = 0; hlRef.current.scrollLeft = 0; }
     setActiveLine(0);
-  }, [activeId, view, part]);
+  }, [activeId]);
 
   const activeSectionId = useMemo(() => {
     let cur = toc[0]?.id ?? "";
@@ -356,22 +324,15 @@ export default function Profiles() {
   const use = (id: string) => !busy && id !== data.current && run("use", () => ProfileService.Select(id));
   const add = () => !busy && link && run("add", () => ProfileService.Add(name, link).then(() => { setName(""); setLink(""); setAdding(false); }));
   const saveContent = () => {
-    if (!dirty || busy || readOnly) return;
-    if (view === "override") {
-      run("override", () => ProfileService.SetOverrideParts(overrideParts).then(loadParts).then(() => { setRev((n) => n + 1); loadResources(); }));
-      return;
-    }
-    if (!activeId) return;
-    const id = activeId, next = rawText;
-    run("content", () => ProfileService.SetContent(id, next).then(() => {
-      setSaved({ id, text: next });
+    if (!dirty || busy) return;
+    const id = activeId, next = text;
+    run("content", () => ProfileService.SetBuiltContent(id, next).then(() => {
       setDrafts((d) => { const n = { ...d }; delete n[id]; return n; });
       setRev((n) => n + 1);
       loadResources();
     }));
   };
   const onEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (readOnly) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       saveContent();
@@ -441,14 +402,10 @@ export default function Profiles() {
         {failed("add", "remove", "update", "updateAll", "use", "import")}
       </div>
 
-      <div className="group-title t-indigo">配置文件{activeProfile ? ` · ${activeProfile.name}` : ""}</div>
+      <div className="group-title t-indigo">配置文件</div>
       <div className="plist config-card">
         <div className="plist-tools config-bar">
           <button className={`btn ${showToc ? "on" : ""}`} onClick={() => setShowToc((v) => !v)}>目录</button>
-          <Seg className="config-view-seg" options={[["built", "生效配置"], ["raw", "源文件"], ["override", "覆写"]]} value={view} onChange={setView} />
-          {view === "override" && (
-            <Seg className="config-part-seg" options={[["clash", "Clash"], ["connaio", "Connaio"]]} value={part} onChange={setPart} />
-          )}
           <input data-search className="dash-search config-search" placeholder="搜索内容" value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); jumpMatch(e.shiftKey ? -1 : 1); } }} />
@@ -458,83 +415,63 @@ export default function Profiles() {
             </span>
           )}
           <span className="grow" />
-          {view === "built" && (
-            <button className="btn" disabled={!text} onClick={() => { copyText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
-              {copied ? "已复制" : "复制"}
-            </button>
-          )}
-          {view === "raw" && <>
-            <button className="btn" disabled={!activeId || !!busy} onClick={() => run("format", () => ProfileService.Format(rawText).then(setText))}>格式化</button>
-            <button className="btn" disabled={!dirty || !!busy} onClick={() => activeId && setDrafts((d) => { const n = { ...d }; delete n[activeId]; return n; })}>还原</button>
-            <button className="btn primary" disabled={!dirty || !!busy} onClick={saveContent}>
-              {busy === "content" ? "应用中…" : "保存并应用"}
-            </button>
-          </>}
-          {view === "override" && <>
-            <button className="btn" disabled={overrideDirty || !!busy} title={overrideDirty ? "先保存或还原改动" : "合并 YAML 文件"} onClick={() => run("importOverride", () => ProfileService.ImportOverride().then(loadParts).then(() => setRev((n) => n + 1)))}>导入</button>
-            <button className={`btn ${armed === "clear" ? "armed" : ""}`} disabled={!overrideParts[part] || !!busy} onClick={() => confirm("clear", () => setOverrideParts((p) => ({ ...p, [part]: "" })))}>{armed === "clear" ? "确认清除" : "清除"}</button>
-            <button className="btn" disabled={!overrideDirty || !!busy} onClick={() => setOverrideParts(overrideSaved)}>还原</button>
-            <button className="btn primary" disabled={!overrideDirty || !!busy} onClick={saveContent}>
-              {busy === "override" ? "应用中…" : "保存并应用"}
-            </button>
-          </>}
+          <button className="btn" disabled={!text || !!busy} onClick={() => run("format", () => ProfileService.Format(text).then(setText))}>格式化</button>
+          <button className="btn" disabled={!dirty || !!busy} onClick={() => setDrafts((d) => { const n = { ...d }; delete n[activeId]; return n; })}>还原</button>
+          <button className="btn primary" disabled={!dirty || !!busy} onClick={saveContent}>
+            {busy === "content" ? "应用中…" : "保存并应用"}
+          </button>
         </div>
-        {view === "raw" && !activeId ? (
-          <div className="pane-empty muted">还没有配置</div>
-        ) : (
-          <div className="config-split">
-            {showToc && (
-              <aside className="config-toc" aria-label="配置目录">
-                {toc.length === 0 ? (
-                  <div className="muted small toc-empty">{loadingContent ? "加载中…" : "无目录项"}</div>
-                ) : toc.map((s) => {
-                  const open = !!expanded[s.id];
-                  const active = s.id === activeSectionId;
-                  return (
-                    <div key={s.id} className="toc-group">
-                      <div className={`toc-item ${active ? "active" : ""}`}>
-                        {s.children.length > 0 ? (
-                          <button type="button" className={`toc-caret ${open ? "open" : ""}`} aria-label={open ? "收起" : "展开"}
-                            onClick={() => setExpanded((e) => ({ ...e, [s.id]: !e[s.id] }))} />
-                        ) : <span className="toc-spacer" />}
-                        <button type="button" className="toc-btn" title={`${s.label}（第 ${s.line + 1} 行）`}
-                          onClick={() => jumpTo(s.line, s.offset, s.endOffset)}>
-                          <span className="toc-label">{s.label}</span>
-                          {s.count !== undefined && <span className="toc-count">{s.count}</span>}
-                        </button>
-                      </div>
-                      {open && s.children.length > 0 && (
-                        <div className="toc-children">
-                          {s.children.map((c, ci) => (
-                            <button key={`${s.id}:${ci}`} type="button" className={`toc-child ${activeLine === c.line ? "active" : ""}`}
-                              title={`${c.label}（第 ${c.line + 1} 行）`} onClick={() => jumpTo(c.line, c.offset, c.endOffset)}>
-                              {c.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
+        <div className="config-split">
+          {showToc && (
+            <aside className="config-toc" aria-label="配置目录">
+              {toc.length === 0 ? (
+                <div className="muted small toc-empty">{loadingContent ? "加载中…" : "无目录项"}</div>
+              ) : toc.map((s) => {
+                const open = !!expanded[s.id];
+                const active = s.id === activeSectionId;
+                return (
+                  <div key={s.id} className="toc-group">
+                    <div className={`toc-item ${active ? "active" : ""}`}>
+                      {s.children.length > 0 ? (
+                        <button type="button" className={`toc-caret ${open ? "open" : ""}`} aria-label={open ? "收起" : "展开"}
+                          onClick={() => setExpanded((e) => ({ ...e, [s.id]: !e[s.id] }))} />
+                      ) : <span className="toc-spacer" />}
+                      <button type="button" className="toc-btn" title={`${s.label}（第 ${s.line + 1} 行）`}
+                        onClick={() => jumpTo(s.line, s.offset, s.endOffset)}>
+                        <span className="toc-label">{s.label}</span>
+                        {s.count !== undefined && <span className="toc-count">{s.count}</span>}
+                      </button>
                     </div>
-                  );
-                })}
-              </aside>
-            )}
-            <div className="config-code-wrap">
-              <pre ref={hlRef} className="config-hl" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlighted }} />
-              <textarea
-                ref={editorRef}
-                className="code config-editor"
-                spellCheck={false}
-                wrap="off"
-                readOnly={readOnly}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={onEditorKeyDown}
-                onScroll={(e) => syncScroll(e.currentTarget)}
-              />
-            </div>
+                    {open && s.children.length > 0 && (
+                      <div className="toc-children">
+                        {s.children.map((c, ci) => (
+                          <button key={`${s.id}:${ci}`} type="button" className={`toc-child ${activeLine === c.line ? "active" : ""}`}
+                            title={`${c.label}（第 ${c.line + 1} 行）`} onClick={() => jumpTo(c.line, c.offset, c.endOffset)}>
+                            {c.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </aside>
+          )}
+          <div className="config-code-wrap">
+            <pre ref={hlRef} className="config-hl" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlighted }} />
+            <textarea
+              ref={editorRef}
+              className="code config-editor"
+              spellCheck={false}
+              wrap="off"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={onEditorKeyDown}
+              onScroll={(e) => syncScroll(e.currentTarget)}
+            />
           </div>
-        )}
-        {failed("content", "format", "override", "importOverride")}
+        </div>
+        {failed("content", "format")}
       </div>
 
       <div className="group-title t-teal">资源</div>

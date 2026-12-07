@@ -1009,3 +1009,62 @@ func TestDownloadSameErrorOnce(t *testing.T) {
 		t.Fatalf("%q", err)
 	}
 }
+
+func TestApplyBuilt(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p1, err := s.AddLocal("p1", []byte("mixed-port: 7890\nproxies:\n  - {name: hk, type: direct}\ndns:\n  enable: true\n  ipv6: false\nrules:\n  - DOMAIN,base.com,DIRECT\n  - MATCH,DIRECT\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := s.AddLocal("p2", []byte("mixed-port: 7891\nproxies:\n  - {name: jp, type: direct}\nrules:\n  - MATCH,DIRECT\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PrependRule("DOMAIN,custom.com,DIRECT"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Editing a nested DNS field on the active profile writes only that diff into override, keeping prepend-rules intact.
+	b, err := s.BuildFor(p1.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(b), "ipv6: false", "ipv6: true", 1)
+	if err := s.ApplyBuilt(p1.ID, false, edited); err != nil {
+		t.Fatal(err)
+	}
+	ov, _ := s.Override()
+	if !strings.Contains(ov, "prepend-rules:") || !strings.Contains(ov, "ipv6: true") || strings.Contains(ov, "base.com") {
+		t.Fatalf("unexpected override after dns edit:\n%s", ov)
+	}
+
+	// Editing rules directly updates override rules and drops prepend-rules so merged rules match verbatim.
+	b, _ = s.BuildFor(p1.ID, false)
+	editedRules := strings.Replace(string(b), "DOMAIN,custom.com,DIRECT", "DOMAIN,edited.com,DIRECT", 1)
+	if err := s.ApplyBuilt(p1.ID, false, editedRules); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.BuildFor(p1.ID, false)
+	if !strings.Contains(string(b), "DOMAIN,edited.com,DIRECT") || strings.Contains(string(b), "DOMAIN,custom.com,DIRECT") {
+		t.Fatalf("merged rules did not match edit:\n%s", b)
+	}
+
+	// Editing a non-active profile patches only that profile without touching global override.
+	ovBefore, _ := s.Override()
+	b2, _ := s.BuildFor(p2.ID, false)
+	edited2 := strings.Replace(string(b2), "mixed-port: 7891", "mixed-port: 7899", 1)
+	if err := s.ApplyBuilt(p2.ID, false, edited2); err != nil {
+		t.Fatal(err)
+	}
+	ovAfter, _ := s.Override()
+	if ovAfter != ovBefore {
+		t.Fatalf("non-active profile edit changed override:\nbefore:\n%s\nafter:\n%s", ovBefore, ovAfter)
+	}
+	c2, _ := s.Content(p2.ID)
+	if !strings.Contains(c2, "mixed-port: 7899") {
+		t.Fatalf("non-active profile content not updated:\n%s", c2)
+	}
+}
