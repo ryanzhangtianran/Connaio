@@ -21,7 +21,7 @@ import (
 )
 
 // releaseAPI answers with this app's newest release on GitHub.
-const releaseAPI = "https://api.github.com/repos/ryanzhangtianran/Connaio/releases/latest"
+var releaseAPI = "https://api.github.com/repos/ryanzhangtianran/Connaio/releases/latest"
 
 // Update is the newest release, and whether it is newer than this app.
 type Update struct {
@@ -31,11 +31,11 @@ type Update struct {
 	URL     string `json:"url"` // its release page
 }
 
-// UpdateProgress is how far an update has got, sent to the window as "update-progress": the
-// package's bytes so far and in all while it downloads (Total 0 when the server doesn't say), then
-// the install.
+// UpdateProgress is how far an update has got, sent to the window as "update-progress": connecting,
+// the package's bytes so far and in all while it downloads (Total 0 when the server doesn't say),
+// then the install, or empty (Stage "") when no update is running.
 type UpdateProgress struct {
-	Stage string `json:"stage"` // "download" or "install"
+	Stage string `json:"stage"` // "", "connect", "download", or "install"
 	Done  int64  `json:"done"`
 	Total int64  `json:"total"`
 }
@@ -63,9 +63,44 @@ func (s *SettingsService) CheckUpdate() (Update, error) {
 	return Update{Current: appVersion, Latest: latest, Newer: newerVersion(latest, appVersion), URL: r.URL}, nil
 }
 
+// UpdateStatus returns the in-progress update's current stage and byte count, or an empty
+// UpdateProgress (Stage "") when no update is running.
+func (s *SettingsService) UpdateStatus() UpdateProgress {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+	return s.updateProgress
+}
+
+func (s *SettingsService) setUpdateProgress(p UpdateProgress) {
+	s.updateMu.Lock()
+	s.updateProgress = p
+	s.updateMu.Unlock()
+	emit("update-progress", p)
+}
+
 // InstallUpdate downloads the newest release's package for this platform (updateAsset), checks it
 // against the digest GitHub lists for it, installs it over this app and starts the new version.
-func (s *SettingsService) InstallUpdate() error {
+// Only one update may run at a time; a second call while one is in progress is refused.
+func (s *SettingsService) InstallUpdate() (err error) {
+	s.updateMu.Lock()
+	if s.updating {
+		s.updateMu.Unlock()
+		return errors.New("正在更新中")
+	}
+	s.updating = true
+	s.updateProgress = UpdateProgress{Stage: "connect"}
+	s.updateMu.Unlock()
+	emit("update-progress", UpdateProgress{Stage: "connect"})
+	defer func() {
+		if err != nil {
+			s.updateMu.Lock()
+			s.updating = false
+			s.updateProgress = UpdateProgress{}
+			s.updateMu.Unlock()
+			emit("update-progress", UpdateProgress{})
+		}
+	}()
+
 	r, err := s.latestRelease()
 	if err != nil {
 		return err
@@ -82,8 +117,8 @@ func (s *SettingsService) InstallUpdate() error {
 		return err
 	}
 	defer os.RemoveAll(filepath.Dir(file))
-	emit("update-progress", UpdateProgress{Stage: "install"})
-	if err := installPackage(file); err != nil {
+	s.setUpdateProgress(UpdateProgress{Stage: "install"})
+	if err = installPackage(file); err != nil {
 		return err
 	}
 	notify("info", "已更新到 %s，正在重启", r.Tag)
@@ -132,8 +167,11 @@ func (s *SettingsService) downloadVerified(a asset) (string, error) {
 	}
 	path := filepath.Join(dir, a.Name)
 	var errs []error
-	for _, c := range ruleThenDirect(s.core.core, 10*time.Minute) {
-		if err := fetchTo(c, a.URL, path, want); err != nil {
+	for i, c := range ruleThenDirect(s.core.core, 10*time.Minute) {
+		if i > 0 {
+			s.setUpdateProgress(UpdateProgress{Stage: "connect"})
+		}
+		if err := fetchTo(c, a.URL, path, want, s.setUpdateProgress); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -143,24 +181,25 @@ func (s *SettingsService) downloadVerified(a asset) (string, error) {
 	return "", fmt.Errorf("下载更新失败：%w", errors.Join(errs...))
 }
 
-// progress counts the bytes written through it and sends them as "update-progress", at most every
-// 200 ms and once at the end.
+// progress counts the bytes written through it and reports them at most every 200 ms and once at
+// the end.
 type progress struct {
 	done, total int64
 	sent        time.Time
+	report      func(UpdateProgress)
 }
 
 func (p *progress) Write(b []byte) (int, error) {
 	p.done += int64(len(b))
-	if time.Since(p.sent) >= 200*time.Millisecond || p.done == p.total {
+	if p.report != nil && (time.Since(p.sent) >= 200*time.Millisecond || p.done == p.total) {
 		p.sent = time.Now()
-		emit("update-progress", UpdateProgress{Stage: "download", Done: p.done, Total: max(p.total, 0)})
+		p.report(UpdateProgress{Stage: "download", Done: p.done, Total: max(p.total, 0)})
 	}
 	return len(b), nil
 }
 
 // fetchTo saves url at path, failing unless its SHA-256 is want (hex).
-func fetchTo(c *http.Client, url, path, want string) error {
+func fetchTo(c *http.Client, url, path, want string, report func(UpdateProgress)) error {
 	resp, err := c.Get(url)
 	if err != nil {
 		return err
@@ -174,7 +213,7 @@ func fetchTo(c *http.Client, url, path, want string) error {
 		return err
 	}
 	h := sha256.New()
-	_, err = io.Copy(io.MultiWriter(f, h, &progress{total: resp.ContentLength}), resp.Body)
+	_, err = io.Copy(io.MultiWriter(f, h, &progress{total: resp.ContentLength, report: report}), resp.Body)
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}

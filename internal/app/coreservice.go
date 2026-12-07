@@ -477,6 +477,12 @@ func vpnNode(coreType string) bool {
 	return slices.Contains([]string{"EasyConnect", "Ruijie", "WireGuard", "OpenVPN", "Tailscale"}, coreType)
 }
 
+// builtinNode says whether a core proxy type is a built-in target (DIRECT, REJECT, etc.), not a
+// proxy node to probe in TestGroup.
+func builtinNode(coreType string) bool {
+	return slices.Contains([]string{"Direct", "Reject", "RejectDrop", "Compatible", "Pass", "Dns"}, coreType)
+}
+
 // testURLFor picks the test URL for a node: its own custom test-url, else vpnTestURL for VPN nodes,
 // else defaultTestURL.
 func testURLFor(name, coreType string, custom map[string]string) string {
@@ -547,8 +553,11 @@ func (s *CoreService) TestGroup(group string) (map[string]int, error) {
 		out := map[string]int{}
 		var mu sync.Mutex
 		var wg sync.WaitGroup
+		sem := make(chan struct{}, 16)
 		for _, m := range members {
 			wg.Go(func() {
+				sem <- struct{}{}
+				defer func() { <-sem }()
 				leaf, t := leafOf(m)
 				var d int
 				var err error
@@ -570,7 +579,10 @@ func (s *CoreService) TestGroup(group string) (map[string]int, error) {
 
 	var testable, specials []string
 	for _, m := range g.All {
-		if m == "REJECT" || m == "REJECT-DROP" || m == profile.TunnelDirect {
+		if m == "DIRECT" || m == "REJECT" || m == "REJECT-DROP" || m == profile.TunnelDirect || builtinNode(resp.Proxies[m].Type) {
+			continue
+		}
+		if _, t := leafOf(m); builtinNode(t) {
 			continue
 		}
 		testable = append(testable, m)

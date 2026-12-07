@@ -100,8 +100,8 @@ export default function Profiles() {
   const addField = () => run("field", () => ProfileService.SetText(field, value).then(loadParts).then(() => { setField(""); setValue(""); }));
   const list = data.profiles ?? [];
   const selected = list.find((p) => p.id === sel);
-  const use = (id: string) => id !== data.current && run("use", () => ProfileService.Select(id));
-  const add = () => run("add", () => ProfileService.Add(name, link).then(() => { setName(""); setLink(""); setAdding(false); }));
+  const use = (id: string) => !busy && id !== data.current && run("use", () => ProfileService.Select(id));
+  const add = () => !busy && link && run("add", () => ProfileService.Add(name, link).then(() => { setName(""); setLink(""); setAdding(false); }));
 
   return (
     <>
@@ -136,7 +136,7 @@ export default function Profiles() {
         {adding && (
           <div className="plist-add">
             <input placeholder="名称（可选）" value={name} onChange={(e) => setName(e.target.value)} style={{ width: 130 }} />
-            <input {...plain} placeholder="订阅链接 https://…" value={link} autoFocus onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === "Enter" && link && add()} className="grow" />
+            <input {...plain} placeholder="订阅链接 https://…" value={link} autoFocus onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} className="grow" />
             <button className="btn primary" disabled={!link || !!busy} onClick={add}>{busy === "add" ? "下载中…" : "添加"}</button>
             <button className="btn" onClick={() => setAdding(false)}>取消</button>
           </div>
@@ -170,7 +170,7 @@ export default function Profiles() {
         </div>
         <textarea className="code override" rows={10} spellCheck={false} value={parts[part]} onChange={(e) => setParts({ ...parts, [part]: e.target.value })} />
         <div className="plist-tools">
-          <button className="btn" disabled={dirty || !!busy} title={dirty ? "先保存或还原编辑框里的改动" : "合并 YAML 文件：同名项以导入为准，列表追加"} onClick={() => run("import", () => ProfileService.ImportOverride().then(loadParts))}>导入</button>
+          <button className="btn" disabled={dirty || !!busy} title={dirty ? "先保存或还原编辑框里的改动" : "合并 YAML 文件：同名项以导入为准，列表追加"} onClick={() => run("importOverride", () => ProfileService.ImportOverride().then(loadParts))}>导入</button>
           <button className={`btn ${armed === "clear" ? "armed" : ""}`} disabled={!parts[part] || !!busy} onClick={() => confirm("clear", () => setParts({ ...parts, [part]: "" }))}>{armed === "clear" ? "确认清除" : "清除"}</button>
           <span className="grow" />
           <button className="btn" disabled={!dirty || !!busy} onClick={() => setParts(savedParts)}>还原</button>
@@ -178,7 +178,7 @@ export default function Profiles() {
             {busy === "override" ? "应用中…" : "保存并应用"}
           </button>
         </div>
-        {failed("field", "override")}
+        {failed("field", "override", "importOverride")}
       </div>
 
       <div className="group-title">资源</div>

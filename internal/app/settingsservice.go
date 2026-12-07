@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/ryanzhangtianran/Connaio/internal/daemon"
 	"github.com/ryanzhangtianran/Connaio/internal/run"
@@ -20,6 +21,10 @@ type SettingsService struct {
 	settings    *settingsFile
 	openMonitor func()             // app.go: shows the floating process monitor
 	setTheme    func(theme string) // app.go: dresses the open windows
+
+	updateMu       sync.Mutex
+	updating       bool
+	updateProgress UpdateProgress
 }
 
 // SetTheme keeps the windows' appearance, "system", "light" or "dark", and applies it to those open.

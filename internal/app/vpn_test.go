@@ -224,3 +224,23 @@ func TestVPNSubnets(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+// Editing a connected VPN node via EditProxy (the 策略 page's ProxyDialog) must also update its
+// saved draft in settings.json.
+func TestEditProxySyncsVPNDraft(t *testing.T) {
+	_, s, _ := startCore(t, "")
+	v := VPN{
+		Proxy: map[string]any{"name": "TS", "type": "tailscale", "hostname": "box1"},
+		Rules: []string{"IP-CIDR,100.64.0.0/10,TS"},
+	}
+	if err := s.SetVPN(v, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EditProxy("TS", map[string]any{"test-url": "https://cp.cloudflare.com/generate_204", "ephemeral": true}, ""); err != nil {
+		t.Fatal(err)
+	}
+	draft := s.settings.Get().VPNs["TS"]
+	if draft.Proxy["test-url"] != "https://cp.cloudflare.com/generate_204" || draft.Proxy["ephemeral"] != true {
+		t.Fatalf("draft not synced after EditProxy: %+v", draft.Proxy)
+	}
+}

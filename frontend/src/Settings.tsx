@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CoreService, EnhancedService, ProfileService, SettingsService, SystemProxyService, ToolService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import type { About, DNSLeak, LeakServer, Update, UpdateProgress } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import { on } from "./hooks";
@@ -143,8 +143,15 @@ export function General() {
   const [version, setVersion] = useState("");
   const [update, setUpdate] = useState<Update | null>(null);
   const [progress, setProgress] = useState<UpdateProgress | null>(null); // the update's download, then install
+  const startingUpdate = useRef(false);
+  const updating = !!progress?.stage;
   useEffect(() => { SettingsService.About().then((a) => setVersion(a.version)); }, []);
-  useEffect(() => on("update-progress", setProgress), []);
+  useEffect(() => {
+    let seen = false;
+    const off = on("update-progress", (p) => { seen = true; setProgress(p.stage ? p : null); });
+    SettingsService.UpdateStatus().then((p) => { if (!seen) setProgress(p.stage ? p : null); });
+    return () => { seen = true; off(); };
+  }, []);
 
   const load = useCallback(() => {
     EnhancedService.DaemonInstalled().then(setDaemon);
@@ -155,8 +162,17 @@ export function General() {
   useEffect(() => setPortText(String(port)), [port]);
 
   const run = (p: Promise<unknown>, key = "") => {
-    setBusy(key);
-    p.finally(() => { setBusy(""); load(); });
+    if (key) setBusy(key);
+    p.finally(() => { if (key) setBusy((b) => (b === key ? "" : b)); load(); });
+  };
+
+  const startUpdate = () => {
+    if (updating || startingUpdate.current) return;
+    startingUpdate.current = true;
+    setProgress({ stage: "connect", done: 0, total: 0 });
+    SettingsService.InstallUpdate().catch(() =>
+      SettingsService.UpdateStatus().then((p) => setProgress(p.stage ? p : null)),
+    ).finally(() => { startingUpdate.current = false; });
   };
 
   return (
@@ -172,12 +188,12 @@ export function General() {
           <Seg options={["debug", "info", "warning", "error", "silent"].map((l) => [l, l] as const)} value={logLevel} onChange={setLogLevel} />
         </Row>
         <Row title="重启内核">
-          <button className="btn ctl" disabled={!!busy} onClick={() => run(CoreService.Restart(), "restart")}>{busy === "restart" ? "重启中…" : "重启"}</button>
+          <button className="btn ctl" disabled={!!busy || updating} onClick={() => run(CoreService.Restart(), "restart")}>{busy === "restart" ? "重启中…" : "重启"}</button>
         </Row>
         <Row title="root 权限">
           {daemon
-            ? <button className="btn ctl" disabled={!!busy} onClick={() => run(EnhancedService.Uninstall(), "root")}>{busy === "root" ? "移除中…" : "移除"}</button>
-            : <button className="btn ctl" disabled={!!busy} onClick={() => run(EnhancedService.Grant(), "root")}>{busy === "root" ? "授予中…" : "授予"}</button>}
+            ? <button className="btn ctl" disabled={!!busy || updating} onClick={() => run(EnhancedService.Uninstall(), "root")}>{busy === "root" ? "移除中…" : "移除"}</button>
+            : <button className="btn ctl" disabled={!!busy || updating} onClick={() => run(EnhancedService.Grant(), "root")}>{busy === "root" ? "授予中…" : "授予"}</button>}
         </Row>
       </div>
 
@@ -200,16 +216,16 @@ export function General() {
       <div className="card settings-card">
         <div className="section-title">更新</div>
         <Row title={`当前版本 ${version}`} desc={update ? (update.newer ? `发现新版本 ${update.latest}，从 GitHub Releases 下载安装后自动重启` : "已是最新版本") : undefined}>
-          {update?.newer
-            ? <button className="btn ctl" disabled={!!busy} onClick={() => { setProgress(null); run(SettingsService.InstallUpdate(), "update"); }}>{busy === "update" ? updateLabel(progress) : "更新"}</button>
+          {updating || update?.newer
+            ? <button className="btn ctl" disabled={updating || !!busy} onClick={startUpdate}>{updating ? updateLabel(progress) : "更新"}</button>
             : <button className="btn ctl" disabled={!!busy} onClick={() => run(SettingsService.CheckUpdate().then(setUpdate), "check")}>{busy === "check" ? "检查中…" : "检查更新"}</button>}
         </Row>
-        {busy === "update" && (
+        {updating && (
           <div className="update-progress">
-            <div className="plist-meter"><i className={progress?.total ? "" : "busy"} style={{ width: progress?.total ? `${(progress.done / progress.total) * 100}%` : progress?.stage === "install" ? "100%" : "30%" }} /></div>
+            <div className="plist-meter"><i className={progress?.total ? "" : "busy"} style={{ width: progress?.total ? `${Math.min(100, (progress.done / progress.total) * 100)}%` : progress?.stage === "install" ? "100%" : "30%" }} /></div>
             <div className="muted small">
               {progress?.stage === "install" ? "下载完成，正在安装，完成后自动重启"
-                : progress ? `${sizeText(progress.done)}${progress.total ? ` / ${sizeText(progress.total)}` : ""}` : "正在连接…"}
+                : progress?.stage === "download" ? `${sizeText(progress.done)}${progress.total ? ` / ${sizeText(progress.total)}` : ""}` : "正在连接…"}
             </div>
           </div>
         )}

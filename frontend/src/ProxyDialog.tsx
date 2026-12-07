@@ -101,9 +101,11 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
 
   const proto = protocols[type];
   const fields = proto?.fields ?? [];
-  const hasServer = editing ? (proto ? !proto.noServer || editing.server !== undefined || editing.port !== undefined : editing.server !== undefined || editing.port !== undefined) : !proto?.noServer;
+  const hasServer = editing
+    ? (editing.server !== undefined || editing.port !== undefined || (!!proto && !proto.noServer && !Array.isArray(editing.peers)))
+    : !proto?.noServer;
   const testURLPlaceholder = type === "tailscale" ? "默认 Tailscale Ping" : vpnTypes.has(type) ? vpnTestURL : defaultTestURL;
-  const val = (f: Field) => v[f.key] ?? f.def ?? (f.kind === "bool" ? false : "");
+  const val = (f: Field) => v[f.key] ?? (editing && f.kind === "bool" ? false : f.def) ?? (f.kind === "bool" ? false : "");
   const shown = (f: Field) => !f.when || f.when[1].includes(String(v[f.when[0]] ?? fields.find((x) => x.key === f.when![0])?.def ?? ""));
 
   const build = () => {
@@ -131,6 +133,7 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
     const keys = [...(hasServer ? ["server", "port"] : []), "udp", "tfo", "ip-version", "interface-name", "dialer-proxy", "test-url", ...fields.map((f) => f.key)];
     for (const k of keys) {
       const a = get(editing!, k), b = get(built, k);
+      if (a === undefined && v[k] === undefined) continue;
       if ((a || b) && String(a) !== String(b)) set(p, k, b ?? null);
     }
     return p;

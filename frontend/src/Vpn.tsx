@@ -246,10 +246,16 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
       case "tailscale":
         str("auth-key"); str("hostname"); str("control-url"); str("exit-node");
         if (form["accept-routes"] === "true") proxy["accept-routes"] = true;
+        if (form["exit-node-allow-lan-access"] === "true") proxy["exit-node-allow-lan-access"] = true;
+        if (form["ephemeral"] === "true") proxy["ephemeral"] = true;
         auto = ["100.64.0.0/10"]; // the tailnet's own addresses
         break;
     }
     str("test-url");
+    str("dialer-proxy");
+    str("interface-name");
+    str("ip-version");
+    if (form["tfo"] === "true") proxy["tfo"] = true;
     const policy = conds.length ? `${name} 路由` : name;
     const rules: string[] = [];
     const routes = addrs.length ? addrs : auto.filter((a) => a !== "0.0.0.0/0" && a !== "::/0").map((a) => ({ t: "IP-CIDR", v: a }));

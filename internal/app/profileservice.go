@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -487,7 +488,17 @@ func (s *ProfileService) EditProxy(name string, patch map[string]any, extra stri
 	if err := cleanProxyTestURL(patch, true); err != nil {
 		return err
 	}
-	return s.edit(func() error { return s.store.EditProxy(name, patch) })
+	if err := s.edit(func() error { return s.store.EditProxy(name, patch) }); err != nil {
+		return err
+	}
+	if s.settings != nil {
+		if active, err := s.activeVPNs(); err == nil {
+			if i := slices.IndexFunc(active, func(v VPN) bool { return v.name() == name && !v.Profile }); i >= 0 {
+				s.saveDraft(active[i], "")
+			}
+		}
+	}
+	return nil
 }
 
 // cleanProxyTestURL validates and normalizes proxy["test-url"] in place. When patch is true, an
