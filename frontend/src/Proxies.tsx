@@ -49,6 +49,7 @@ export default function Proxies({ status }: { status: Status }) {
   const [diagnose, setDiagnose] = useState("");
   const [pending, setPending] = useState<Set<string>>(new Set()); // nodes being tested
   const [open, setOpen] = useState(""); // group whose members are shown
+  const [openRight, setOpenRight] = useState(false); // align member menu to tile's right edge near viewport edge
   const [menu, setMenu] = useState<Menu | null>(null);
   const [hideDead, setHideDead] = useState(false); // leave out nodes whose last test failed
   const [dead, setDead] = useState<Set<string>>(new Set()); // nodes whose own test just failed: 超时, not blank
@@ -107,7 +108,9 @@ export default function Proxies({ status }: { status: Status }) {
   };
   const contextMenu = (e: React.MouseEvent, menu: Omit<Menu, "x" | "y">) => {
     e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, ...menu });
+    const x = Math.min(e.clientX, Math.max(8, window.innerWidth - 170));
+    const y = Math.min(e.clientY, Math.max(8, window.innerHeight - 210));
+    setMenu({ x, y, ...menu });
   };
 
   const hint = modes.find((m) => m.key === mode)?.hint;
@@ -149,14 +152,14 @@ export default function Proxies({ status }: { status: Status }) {
       <div className="tiles">
         {shownGroups.map((g) => (
           <div key={g.name} className="tile-wrap">
-            <button className={`tile ${open === g.name ? "selected" : ""}`} onClick={(e) => { e.stopPropagation(); setMenu(null); setOpen(open === g.name ? "" : g.name); }}
+            <button className={`tile ${open === g.name ? "selected" : ""}`} onClick={(e) => { e.stopPropagation(); setMenu(null); setOpenRight(e.currentTarget.getBoundingClientRect().left + 260 > window.innerWidth); setOpen(open === g.name ? "" : g.name); }}
               onContextMenu={(e) => contextMenu(e, { name: g.now, kind: "group", target: g.name })}>
               <span className="kind">{groupTypes[g.type] ?? g.type}</span>
               <span className="name">{g.name}</span>
               <span className="foot">{g.now}</span>
             </button>
             {open === g.name && (
-              <div className="menu members" onClick={(e) => e.stopPropagation()}>
+              <div className={`menu members ${openRight ? "align-right" : ""}`} onClick={(e) => e.stopPropagation()}>
                 {(g.all ?? []).map((p) => (
                   <button key={p.name} disabled={g.type !== "Selector"} className={p.name === g.now ? "current" : ""}
                     onClick={() => { select(g.name, p.name); setOpen(""); }}>

@@ -88,7 +88,7 @@ function KVRow({ kinds, items, onChange, fill }: { kinds: Kind[]; items: KV[]; o
   return (
     <>
       <div className="form">
-        <select style={{ width: 150 }} value={t} onChange={(e) => setT(e.target.value)}>{kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}</select>
+        <select className="vpn-kind" value={t} onChange={(e) => setT(e.target.value)}>{kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}</select>
         <span className="pw grow">
           <input placeholder={kind.placeholder ?? ""} value={v} disabled={kind.fixed} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add({ t, v: v.trim() })} style={fill ? { paddingRight: 72 } : undefined} />
           {fill && <button type="button" style={{ fontSize: 12, padding: "0 6px" }} onClick={() => fill.get().then((x) => { if (x) { setT(x.t); setV(x.v); } })}>{fill.label}</button>}
@@ -347,12 +347,12 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
     </>}>
       {facts}
       <div className="form">
-        <input style={{ width: 150 }} placeholder="名称" disabled={needsLogin} value={name} onChange={(e) => setName(e.target.value)} />
-        <select style={{ width: 150 }} value={form.type} disabled={saved || fromProfile} onChange={(e) => setForm({ ...empty, type: e.target.value, port: defaultPort[e.target.value] ?? "" })}>
+        <input className="vpn-name" placeholder="名称" disabled={needsLogin} value={name} onChange={(e) => setName(e.target.value)} />
+        <select className="vpn-type" value={form.type} disabled={saved || fromProfile} onChange={(e) => setForm({ ...empty, type: e.target.value, port: defaultPort[e.target.value] ?? "" })}>
           {Object.entries(types).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
         {!noServer.has(form.type) && text("server", { easyconnect: "网关地址，如 vpn.example.edu.cn", ruijie: "网关地址，如 vpn.example.edu.cn", lan: "另一台设备的局域网 IP，如 192.168.1.20" }[form.type] ?? "服务器地址", { disabled: needsLogin })}
-        {!noServer.has(form.type) && <input style={{ width: 80 }} disabled={needsLogin} placeholder={defaultPort[form.type] ?? "端口"} value={form.port ?? ""} onChange={set("port")} />}
+        {!noServer.has(form.type) && <input className="vpn-port" disabled={needsLogin} placeholder={defaultPort[form.type] ?? "端口"} value={form.port ?? ""} onChange={set("port")} />}
       </div>
       {needsLogin && <div className="muted small" style={{ margin: "4px 0 8px" }}>{form.type === "tailscale"
         ? "此 VPN 来自订阅。点击「登录」后在浏览器中完成登录，之后保持登录，断开后需重新登录。"
@@ -370,7 +370,7 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
       </>}
       {form.type === "wireguard" && <>
         <div className="form pair">{secret("private-key", "本机私钥")}{text("public-key", "对端公钥")}</div>
-        <div className="form pair">{secret("pre-shared-key", "预共享密钥，可选")}{text("ip", "本机地址，如 10.0.0.2")}{text("mtu", "MTU，可选", { style: { width: 80, flex: "none" } })}</div>
+        <div className="form pair">{secret("pre-shared-key", "预共享密钥，可选")}{text("ip", "本机地址，如 10.0.0.2")}{text("mtu", "MTU，可选", { className: "vpn-port" })}</div>
         <div className="form">{text("allowed-ips", "对端网段，逗号分隔，如 10.0.0.0/8")}</div>
       </>}
       {form.type === "openvpn" && <>

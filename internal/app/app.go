@@ -84,12 +84,22 @@ func Run(assets fs.FS, trayIcon []byte) error {
 	}
 
 	newWindow = func(page string) *application.WebviewWindow {
+		minW, minH := 720, 680
+		width, height := 1440, 890
+		if s := app.Screen.GetPrimary(); s != nil && s.WorkArea.Width > 0 && s.WorkArea.Height > 0 {
+			if half := s.WorkArea.Width / 2; half < minW {
+				minW = max(640, half)
+			}
+			minH = min(minH, s.WorkArea.Height)
+			width = min(width, s.WorkArea.Width)
+			height = min(height, s.WorkArea.Height)
+		}
 		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 			Title:          "Connaio",
-			Width:          1440,
-			Height:         890,
-			MinWidth:       1440, // the activity page's four columns of cards show whole without scrolling from here, and every connections column too
-			MinHeight:      890,
+			Width:          width,
+			Height:         height,
+			MinWidth:       minW, // at most half the screen (720px on 1440px+ displays) so half-screen tiling always fits
+			MinHeight:      minH,
 			BackgroundType: application.BackgroundTypeTranslucent,
 			Frameless:      runtime.GOOS != "darwin", // one piece, the topbar drawing the window buttons (App.tsx WindowButtons); Windows keeps its shadow, corners and Mica
 			Mac: application.MacWindow{

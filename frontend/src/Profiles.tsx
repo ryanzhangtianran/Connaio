@@ -135,7 +135,7 @@ export default function Profiles() {
         </div>
         {adding && (
           <div className="plist-add">
-            <input placeholder="名称（可选）" value={name} onChange={(e) => setName(e.target.value)} style={{ width: 130 }} />
+            <input className="profile-name-input" placeholder="名称（可选）" value={name} onChange={(e) => setName(e.target.value)} />
             <input {...plain} placeholder="订阅链接 https://…" value={link} autoFocus onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} className="grow" />
             <button className="btn primary" disabled={!link || !!busy} onClick={add}>{busy === "add" ? "下载中…" : "添加"}</button>
             <button className="btn" onClick={() => setAdding(false)}>取消</button>

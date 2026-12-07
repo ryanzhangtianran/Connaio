@@ -184,7 +184,7 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
                     <div className="inline">
                       <input placeholder="地址" value={v.server ?? ""} onChange={(e) => setV({ ...v, server: e.target.value })} style={{ flex: 1, minWidth: 0 }} />
                       <span className="muted">:</span>
-                      <input placeholder="端口" value={v.port ?? ""} onChange={(e) => setV({ ...v, port: e.target.value })} style={{ width: 72 }} />
+                      <input className="port-input" placeholder="端口" value={v.port ?? ""} onChange={(e) => setV({ ...v, port: e.target.value })} />
                     </div>
                   ))}
                 </div>

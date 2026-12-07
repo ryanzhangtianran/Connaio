@@ -86,6 +86,7 @@ export default function Tunnels({ status }: { status: Status }) {
   const [mine, setMine] = useState<Record<string, any>[]>([]);
   const [dialog, setDialog] = useState<Record<string, any> | true | null>(null); // true: a new tunnel; else the one edited
   const [open, setOpen] = useState("");
+  const [openRight, setOpenRight] = useState(false);
   const [switching, setSwitching] = useState(""); // the tunnel being started or stopped
   const [armed, confirm] = useConfirm();
   const [conns, setConns] = useState<Conn[]>([]);
@@ -133,13 +134,13 @@ export default function Tunnels({ status }: { status: Status }) {
           const own = mine.find((m) => m.name === t.name);
           return (
             <div key={t.name} className="tile-wrap">
-              <button className={`tile ${open === t.name ? "selected" : ""}`} onClick={() => setOpen(open === t.name ? "" : t.name)}>
+              <button className={`tile ${open === t.name ? "selected" : ""}`} onClick={(e) => { setOpenRight(e.currentTarget.getBoundingClientRect().left + 330 > window.innerWidth); setOpen(open === t.name ? "" : t.name); }}>
                 <span className="kind">WireGuard · {forwards.length} 条转发</span>
                 <span className="name">{t.name}</span>
                 <span className={`foot ${stateClass[t.state] ?? ""}`}>{switching === t.name ? "切换中…" : stateLabel[t.state] ?? t.state}{t.error && " · 有错误"}{outdated(t) && <span className="delay-warn"> · 服务器程序需更新</span>}</span>
               </button>
               {open === t.name && (
-                <div className="menu members detail" onClick={(e) => e.stopPropagation()}>
+                <div className={`menu members detail ${openRight ? "align-right" : ""}`} onClick={(e) => e.stopPropagation()}>
                   <div className="detail-head">
                     {stateLabel[t.state] ?? t.state} · 自 {new Date(t.since).toLocaleTimeString()}
                   </div>

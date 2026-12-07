@@ -5,14 +5,14 @@ import { errText, sizeText } from "./format";
 import { Seg, Switch } from "./Settings";
 import { usePoll } from "./hooks";
 
-function PolicyMenu({ device, policies, onDone }: { device: Device; policies: string[]; onDone: () => void }) {
+function PolicyMenu({ device, policies, alignRight, onDone }: { device: Device; policies: string[]; alignRight: boolean; onDone: () => void }) {
   const [policy, setPolicy] = useState(device.policy || "DIRECT");
   const [permanent, setPermanent] = useState(!device.temporary && !!device.policy);
   const [error, setError] = useState("");
   // the menu closes once a change took; a failure stays in it, said
   const act = (p: Promise<unknown>) => { setError(""); p.then(onDone, (e) => setError(errText(e, "操作失败"))); };
   return (
-    <div className="menu members detail" onClick={(e) => e.stopPropagation()}>
+    <div className={`menu members detail ${alignRight ? "align-right" : ""}`} onClick={(e) => e.stopPropagation()}>
       <div className="detail-head">{device.ip}{device.mac && ` · ${device.mac}`} · {device.connections} 个连接</div>
       <div className="detail-row"><span>上传 {sizeText(device.upload)}</span><span>下载 {sizeText(device.download)}</span></div>
       <div className="detail-row" style={{ alignItems: "center" }}>
@@ -35,6 +35,7 @@ export default function Devices({ status }: { status: Status }) {
   const [devices, setDevices] = useState<Device[]>([]);
   const [policies, setPolicies] = useState<string[]>([]);
   const [open, setOpen] = useState("");
+  const [openRight, setOpenRight] = useState(false);
 
   const load = useCallback(() => {
     DeviceService.Lan().then(setLan);
@@ -72,13 +73,13 @@ export default function Devices({ status }: { status: Status }) {
       <div className="tiles">
         {devices.map((d) => (
           <div key={d.ip} className="tile-wrap">
-            <button className={`tile ${open === d.ip ? "selected" : ""}`} onClick={() => setOpen(open === d.ip ? "" : d.ip)}>
+            <button className={`tile ${open === d.ip ? "selected" : ""}`} onClick={(e) => { setOpenRight(e.currentTarget.getBoundingClientRect().left + 330 > window.innerWidth); setOpen(open === d.ip ? "" : d.ip); }}>
               <span className="kind">{d.ip}{d.connections > 0 ? ` · ${d.connections} 个连接` : " · 离线"}</span>
               <span className="name">{d.name || d.mac || "未知设备"}</span>
               <span className="foot">{d.policy ? `全部走 ${d.policy}${d.temporary ? "（临时）" : ""}` : sizeText(d.upload + d.download)}</span>
             </button>
             {open === d.ip && (
-              <PolicyMenu device={d} policies={policies} onDone={() => { setOpen(""); load(); }} />
+              <PolicyMenu device={d} policies={policies} alignRight={openRight} onDone={() => { setOpen(""); load(); }} />
             )}
           </div>
         ))}

@@ -231,7 +231,7 @@ function LanCard({ lan, reload, go }: { lan: LanInfo | null; reload: () => void;
   const addrs = lan?.addresses ?? [];
   const copy = () => copyText(`${addrs[0]}:${lan?.port}`);
   return (
-    <div className="card" style={{ gridArea: "lan" }}>
+    <div className="card small-card" style={{ gridArea: "lan" }}>
       <Head icon="devices" title="局域网">
         {addrs.length > 0 && <IconButton icon="copy" title="复制代理地址" onClick={copy} />}
         <IconButton icon="more" title="设备" onClick={() => go("devices")} />
@@ -280,7 +280,7 @@ function ServicesCard({ measure }: { measure: () => void }) {
   usePoll(load, settling ? 5_000 : down ? 15_000 : 60_000);
   const testing = busy || settling;
   return (
-    <div className="card" style={{ gridArea: "svc" }}>
+    <div className="card small-card" style={{ gridArea: "svc" }}>
       <Head icon="vpn" title={<>服务状态{list.length > 0 && !testing && <span className={`chip ${down ? "bad" : "good"}`}>{down ? `${down} 项不可达` : "全部可达"}</span>}</>}>
         <IconButton icon="edit" title="编辑站点" onClick={() => setEditing(true)} />
         <IconButton icon="processes" title="重新测试" onClick={() => { load(); measure(); }} disabled={busy} />
@@ -340,7 +340,7 @@ function MemoryCard() {
   const app = mem?.app ?? 0, core = mem?.core ?? 0;
   const [total, unit] = size(app + core);
   return (
-    <div className="card" style={{ gridArea: "mem" }}>
+    <div className="card small-card" style={{ gridArea: "mem" }}>
       <Head icon="memory" title="内存" />
       <Num value={mem ? total : "—"} unit={mem ? unit : ""} />
       <div className="traffic-foot">
@@ -498,7 +498,7 @@ function GroupsCard({ go, running }: { go: (page: string) => void; running: bool
   // every node at once, as the policies page does: GLOBAL holds them all, and each group's tile reads its node's result
   const test = () => { setTesting(true); CoreService.TestGroup("GLOBAL").finally(() => { setTesting(false); load(); }); };
   return (
-    <div className="card" style={{ gridArea: "side" }}>
+    <div className="card groups-card" style={{ gridArea: "side" }}>
       <Head icon="layers" title={<>策略组<span className="chip">{groups.length}</span></>}>
         <IconButton icon="processes" title={testing ? "测速中…" : "测速"} onClick={test} disabled={testing || !running} spin={testing} />
         <IconButton icon="more" title="策略" onClick={() => go("proxies")} />
@@ -536,7 +536,7 @@ function HealthCard() {
   const found = items.filter((i) => i.found);
   const isCheck = (i: RepairItem) => ["proxy", "orphan", "tun"].includes(i.id); // a check, as opposed to a reset
   return (
-    <div className="card health-card" style={{ gridArea: "health" }}>
+    <div className="card health-card small-card" style={{ gridArea: "health" }}>
       <Head icon="wrench" title={<>网络健康{items.length > 0 && <span className={`chip ${found.length ? "bad" : "good"}`}>{found.length ? `${found.length} 个问题` : "未发现问题"}</span>}</>}>
         {found.length > 0 && <button className="link-btn" disabled={!!busy} onClick={() => found.forEach((i) => fix(i.id))}>全部修复</button>}
         <IconButton icon="refresh" title="重新检查" onClick={load} disabled={!!busy} />

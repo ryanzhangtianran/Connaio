@@ -19,7 +19,7 @@ export default function Logs() {
       <div className="head">
         <Seg options={levels.map((l) => [l, l] as const)} value={level} onChange={setLevel} />
         <div className="actions">
-          <input data-search placeholder="搜索…" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 200 }} />
+          <input data-search className="logs-search" placeholder="搜索…" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <button className="btn" onClick={() => setHeld(held ? null : live)}>{held ? "继续" : "暂停"}</button>
           <button className="btn" disabled={!shown.length} onClick={() => copyText(shown.map((l) => `${l.time} ${l.type} ${l.payload}`).join("\n"))}>复制</button>
           <button className="btn" onClick={() => { setHeld(null); clearLogs(); }}>清空</button>
