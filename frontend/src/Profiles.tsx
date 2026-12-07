@@ -6,6 +6,7 @@ import type { Profile } from "../bindings/github.com/ryanzhangtianran/Connaio/in
 import { ago, errText, plain, sizeText, words } from "./format";
 import { on, useConfirm } from "./hooks";
 import Dialog from "./Dialog";
+import { highlightYaml } from "./yamlHighlight";
 
 const host = (url: string) => { try { return new URL(url).host; } catch { return url; } };
 const LINE_H = 20; // must match .config-editor line-height in style.css
@@ -186,6 +187,7 @@ export default function Profiles() {
   const [updating, setUpdating] = useState(""); // the resource being fetched again
   const [showRes, setShowRes] = useState(false); // 资源 folded to its summary, so the page stays one window tall
   const editorRef = useRef<HTMLTextAreaElement>(null);
+  const hlRef = useRef<HTMLPreElement>(null);
 
   const loadResources = () => CoreService.Resources().then((r) => setResources(r ?? []), () => setResources([]));
   const load = useCallback(() => ProfileService.Profiles().then(setData), []);
@@ -242,6 +244,7 @@ export default function Profiles() {
   };
 
   const toc = useMemo(() => parseOutline(text), [text]);
+  const highlighted = useMemo(() => highlightYaml(text, search), [text, search]);
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q || !text) return [] as number[];
@@ -258,6 +261,11 @@ export default function Profiles() {
   }, [text, search]);
 
   useEffect(() => { setMatchIdx(-1); }, [search, activeId]);
+  useEffect(() => {
+    if (editorRef.current) { editorRef.current.scrollTop = 0; editorRef.current.scrollLeft = 0; }
+    if (hlRef.current) { hlRef.current.scrollTop = 0; hlRef.current.scrollLeft = 0; }
+    setActiveLine(0);
+  }, [activeId]);
 
   const activeSectionId = useMemo(() => {
     let cur = toc[0]?.id ?? "";
@@ -268,6 +276,12 @@ export default function Profiles() {
     return cur;
   }, [toc, activeLine]);
 
+  const syncScroll = (ta: HTMLTextAreaElement) => {
+    const hl = hlRef.current;
+    if (hl) { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; }
+    setActiveLine(Math.floor((ta.scrollTop + 14) / LINE_H));
+  };
+
   const jumpTo = (line: number, offset: number, endOffset: number) => {
     const ta = editorRef.current;
     if (!ta) return;
@@ -275,7 +289,11 @@ export default function Profiles() {
     ta.setSelectionRange(offset, endOffset);
     const top = Math.max(0, line * LINE_H - 8);
     ta.scrollTop = top;
-    requestAnimationFrame(() => { ta.scrollTop = top; });
+    if (hlRef.current) { hlRef.current.scrollTop = top; hlRef.current.scrollLeft = ta.scrollLeft; }
+    requestAnimationFrame(() => {
+      ta.scrollTop = top;
+      if (hlRef.current) { hlRef.current.scrollTop = top; hlRef.current.scrollLeft = ta.scrollLeft; }
+    });
     setActiveLine(line);
   };
 
@@ -440,16 +458,19 @@ export default function Profiles() {
                 })}
               </aside>
             )}
-            <textarea
-              ref={editorRef}
-              className="code config-editor"
-              spellCheck={false}
-              wrap="off"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={onEditorKeyDown}
-              onScroll={(e) => setActiveLine(Math.floor((e.currentTarget.scrollTop + 14) / LINE_H))}
-            />
+            <div className="config-code-wrap">
+              <pre ref={hlRef} className="config-hl" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlighted }} />
+              <textarea
+                ref={editorRef}
+                className="code config-editor"
+                spellCheck={false}
+                wrap="off"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={onEditorKeyDown}
+                onScroll={(e) => syncScroll(e.currentTarget)}
+              />
+            </div>
           </div>
         )}
         {failed("content", "format")}

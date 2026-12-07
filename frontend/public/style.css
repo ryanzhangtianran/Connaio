@@ -35,6 +35,16 @@
   --t-indigo: #4f46e5;
   --t-amber: #d97706;
   --t-emerald: #059669;
+  /* YAML syntax highlight palette */
+  --hl-comment: #8b949e;
+  --hl-punct: #6e7781;
+  --hl-top: #7c3aed;
+  --hl-key: #0369a1;
+  --hl-str: #15803d;
+  --hl-num: #0d9488;
+  --hl-bool: #d97706;
+  --hl-anchor: #a21caf;
+  --hl-match: rgba(250, 204, 21, 0.36);
   --control-h: 28px;
   --gap: 12px; /* between floating cards, and from them (and the sidebar) to the window edge */
   --sidebar-w: 168px;
@@ -70,6 +80,15 @@
   --t-indigo: #818cf8;
   --t-amber: #fbbf24;
   --t-emerald: #34d399;
+  --hl-comment: #6e7681;
+  --hl-punct: #8b949e;
+  --hl-top: #c4b5fd;
+  --hl-key: #7dd3fc;
+  --hl-str: #86efac;
+  --hl-num: #5eead4;
+  --hl-bool: #fbbf24;
+  --hl-anchor: #f0abfc;
+  --hl-match: rgba(250, 204, 21, 0.28);
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
@@ -649,12 +668,32 @@ tr.muted td.rule-actions { text-decoration: none; }
 }
 .toc-child:hover { background: var(--hover); color: var(--text); }
 .toc-child.active { background: var(--active); color: var(--accent); font-weight: 500; }
+.config-code-wrap { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.config-hl, .config-card textarea.config-editor {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0;
+  padding: 10px 14px; font: 12px/20px var(--mono); letter-spacing: 0; white-space: pre; tab-size: 2;
+  box-sizing: border-box;
+}
+.config-hl {
+  overflow: hidden; pointer-events: none; color: var(--text); background: none;
+  padding-right: 40px; padding-bottom: 40px;
+}
 .config-card textarea.config-editor {
-  flex: 1; min-width: 0; min-height: 0; margin: 0; border: 0; border-radius: 0; background: none;
-  padding: 10px 14px; font: 12px/20px var(--mono); white-space: pre; resize: none; overflow: auto;
-  tab-size: 2;
+  background: transparent; color: transparent; caret-color: var(--text); resize: none; overflow: auto;
+}
+.config-card textarea.config-editor::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent); color: transparent;
 }
 .config-card textarea.config-editor:focus { outline: none; }
+.hl-comment { color: var(--hl-comment); }
+.hl-punct { color: var(--hl-punct); }
+.hl-top { color: var(--hl-top); }
+.hl-key { color: var(--hl-key); }
+.hl-str { color: var(--hl-str); }
+.hl-num { color: var(--hl-num); }
+.hl-bool { color: var(--hl-bool); }
+.hl-anchor { color: var(--hl-anchor); }
+.hl-match { background: var(--hl-match); color: inherit; border-radius: 2px; }
 /* 增强: one window high; the app list is a card flush with the bottom of the sidebar and scrolls inside */
 .processes-page { display: flex; flex-direction: column; overflow: hidden; }
 .processes-page > :not(.processes-card) { flex: none; }
