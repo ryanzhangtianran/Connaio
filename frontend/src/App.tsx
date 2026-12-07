@@ -12,7 +12,7 @@ import Rules from "./Rules";
 import Tunnels from "./Tunnels";
 import Vpn from "./Vpn";
 import Devices from "./Devices";
-import { AboutPage, Dns, General } from "./Settings";
+import { Dns, General } from "./Settings";
 import Profiles from "./Profiles";
 import ErrorBoundary from "./ErrorBoundary";
 import { Icon } from "./icons";
@@ -78,7 +78,10 @@ function lastPage() {
 
 export default function App() {
   // a new window opens on the page asked for (app.go show), else where the last one was left
-  const [current, setCurrent] = useState(() => new URLSearchParams(location.search).get("page") || lastPage() || "activity");
+  const [current, setCurrent] = useState(() => {
+    const p = new URLSearchParams(location.search).get("page") || lastPage() || "activity";
+    return p === "about" ? "general" : p;
+  });
   useEffect(() => { try { localStorage.setItem("page", current); } catch { /* unavailable: opens on 活动 */ } }, [current]);
   const [status, setStatus] = useState<Status>({ running: false, version: "", error: "" });
   const [activity, setActivity] = useState<ActivityData | null>(null);
@@ -95,7 +98,7 @@ export default function App() {
     const offs = [
       startStore(),
       on("enhanced", mode),
-      on("navigate", (d) => setCurrent(d)),
+      on("navigate", (d) => setCurrent(d === "about" ? "general" : d)),
       on("setting", (d) => d === "capture.mode" && mode()),
       on("sysproxy", (d) => setSysProxy(d)),
       on("status", (d) => setStatus(d)),
@@ -133,7 +136,6 @@ export default function App() {
     { key: "dashboard", title: "连接", page: <Dashboard status={status} /> },
     { key: "logs", title: "日志", page: <Logs /> },
     { key: "general", title: "通用", page: <div className="grouped"><General /></div> },
-    { key: "about", title: "关于", page: <div className="grouped"><AboutPage /></div> },
   ];
 
   return (
@@ -162,7 +164,7 @@ export default function App() {
             </div>
           )}
           <ErrorBoundary key={current} onReset={() => setCurrent("activity")}>
-          {pages.find((p) => p.key === current)?.page}
+          {(pages.find((p) => p.key === current) ?? pages[0]).page}
           </ErrorBoundary>
         </div>
       </main>

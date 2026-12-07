@@ -148,12 +148,12 @@ export function General() {
   const [port, setPort] = useSetting<number>("mixed-port", 7890);
   const [portText, setPortText] = useState("");
   const [logLevel, setLogLevel] = useSetting<string>("log-level", "info");
-  const [version, setVersion] = useState("");
+  const [about, setAbout] = useState<About | null>(null);
   const [update, setUpdate] = useState<Update | null>(null);
   const [progress, setProgress] = useState<UpdateProgress | null>(null); // the update's download, then install
   const startingUpdate = useRef(false);
   const updating = !!progress?.stage;
-  useEffect(() => { SettingsService.About().then((a) => setVersion(a.version)); }, []);
+  useEffect(() => { SettingsService.About().then(setAbout); }, []);
   useEffect(() => {
     let seen = false;
     const off = on("update-progress", (p) => { seen = true; setProgress(p.stage ? p : null); });
@@ -219,8 +219,8 @@ export function General() {
 
       <Appearance />
 
-      <Section title="更新" tone="emerald">
-        <Row title={`当前版本 ${version}`} desc={update ? (update.newer ? `发现新版本 ${update.latest}，从 GitHub Releases 下载安装后自动重启` : "已是最新版本") : undefined}>
+      <Section title="关于" tone="emerald">
+        <Row title={`Connaio ${about?.version ?? ""}`} desc={update ? (update.newer ? `发现新版本 ${update.latest}，从 GitHub Releases 下载安装后自动重启` : "已是最新版本") : undefined}>
           {updating || update?.newer
             ? <button className="btn ctl" disabled={updating || !!busy} onClick={startUpdate}>{updating ? updateLabel(progress) : "更新"}</button>
             : <button className="btn ctl" disabled={!!busy} onClick={() => run(SettingsService.CheckUpdate().then(setUpdate), "check")}>{busy === "check" ? "检查中…" : "检查更新"}</button>}
@@ -234,6 +234,12 @@ export function General() {
             </div>
           </div>
         )}
+        <Row title="内核版本">
+          <span className="muted">{about ? `${about.coreVersion || "—"} · ${about.attached ? "root" : "当前用户"}` : "—"}</span>
+        </Row>
+        <Row title="数据目录">
+          <button className="btn ctl" onClick={() => SettingsService.OpenDataDir()}>{words.showInFiles}</button>
+        </Row>
       </Section>
     </>
   );
@@ -440,19 +446,5 @@ export function Dns() {
         <LeakTest />
       </Section>
     </>
-  );
-}
-
-export function AboutPage() {
-  const [about, setAbout] = useState<About | null>(null);
-  useEffect(() => { SettingsService.About().then(setAbout); }, []);
-  if (!about) return null;
-  return (
-    <Section>
-      <Row title="Connaio">{about.version}</Row>
-      <Row title="内核">{about.coreVersion || "—"}</Row>
-      <Row title="内核运行方式">{about.attached ? "root" : "当前用户"}</Row>
-      <Row title="数据目录"><button className="btn" onClick={() => SettingsService.OpenDataDir()}>{words.showInFiles}</button></Row>
-    </Section>
   );
 }

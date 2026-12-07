@@ -476,7 +476,8 @@ tr.muted td { color: var(--text-2); text-decoration: line-through; }
 .grouped .settings-card:has(.fold-row[open], .leak-servers) { flex-shrink: 100; }
 .grouped .settings-card > .section-title { flex: none; margin: 12px 4px 6px; }
 /* the page's first heading starts where other pages start their first card */
-.page > :is(.grouped:first-child, .core-down + .grouped) > :is(.settings-card:first-child > .section-title:first-child, .group-title:first-child),
+.page > :is(.grouped:first-child, .core-down + .grouped) > .settings-card:first-child > .section-title:first-child,
+.page > :is(.grouped:first-child, .core-down + .grouped) > .group-title:first-child,
 .page > :is(.group-title:first-child, .core-down + .group-title, .tile-head:first-child, .core-down + .tile-head),
 .processes-page > .group-title:first-child { margin-top: 0; } /* the page's first, not a block further down (增强's 路由排除) */
 .grouped .settings-group { flex: 0 1 auto; min-height: 0; overflow-y: auto; border-radius: 12px; background: var(--card); }
