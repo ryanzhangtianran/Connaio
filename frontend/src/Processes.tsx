@@ -70,7 +70,7 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
 
   return (
     <div className="processes-page">
-      <div className="group-title">{words.enhanced}</div>
+      <div className="group-title t-amber">{words.enhanced}</div>
       <div className="plist">
         <div className="plist-row static">
           <div className="plist-main"><div className="plist-name">{words.enhanced}</div>{enhNote && <div className="muted small">{enhNote}</div>}</div>
@@ -79,13 +79,13 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
       </div>
 
       <div className="grouped"><div className="settings-card">
-        <div className="section-title">路由排除</div>
+        <div className="section-title t-indigo">路由排除</div>
         <div className="settings-group">
           <ListSetting collapsible title="排除网段" path="tun.route-exclude-address" placeholder="如 192.168.0.0/16" fix={cidr} invalid="网段格式无效，如 192.168.0.0/16 或 10.1.2.3" />
         </div>
       </div></div>
 
-      <div className="group-title">{words.partial}</div>
+      <div className="group-title t-sky">{words.partial}</div>
       <div className="plist">
         <div className="plist-row static">
           <div className="plist-main"><div className="plist-name">{words.partial}</div>{partialNote && <div className="muted small">{partialNote}</div>}</div>

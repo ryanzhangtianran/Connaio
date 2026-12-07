@@ -439,7 +439,7 @@ export default function Vpn({ status }: { status: Status }) {
 
   return (
     <div className="fill-page vpn-page">
-      <div className="tile-head"><span className="tile-title groups">VPN</span></div>
+      <div className="tile-head"><span className="tile-title t-sky">VPN</span></div>
       <div className="plist tile-card vpn-list">
         <div className="tile-scroll">
           <div className="tiles">
@@ -463,7 +463,7 @@ export default function Vpn({ status }: { status: Status }) {
         onConnected={(name) => setAwaiting({ name, until: Date.now() + 60_000 })} />}
 
       {vpns.some((v) => v.active) && <>
-        <div className="group-title">测试</div>
+        <div className="group-title t-emerald">测试</div>
         <div className="plist tile-card vpn-test">
           <div className="form vpn-test-form">
             <input className="grow" placeholder="目标，如 10.1.2.3:22" value={target} onChange={(e) => setTarget(e.target.value)} onKeyDown={(e) => e.key === "Enter" && target && !testing && test()} />

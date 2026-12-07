@@ -128,7 +128,7 @@ export default function Tunnels({ status }: { status: Status }) {
 
   return (
     <div className="fill-page tunnels-page">
-      <div className="tile-head"><span className="tile-title groups">隧道</span></div>
+      <div className="tile-head"><span className="tile-title t-sky">隧道</span></div>
       <div className="plist tile-card tunnels-list">
         <div className="tile-scroll">
           <div className="tiles">
@@ -150,7 +150,7 @@ export default function Tunnels({ status }: { status: Status }) {
         </div>
       </div>
 
-      <div className="tile-head"><span className="tile-title groups">实时链路</span></div>
+      <div className="tile-head"><span className="tile-title t-teal">实时链路</span></div>
       <div className="plist tile-card tunnels-live">
         <div className="tile-scroll">
           <LiveRoutes conns={conns} tunnels={tunnels} mine={mine} mixedPort={mixedPort} rates={rates} />

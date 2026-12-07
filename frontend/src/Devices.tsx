@@ -49,7 +49,7 @@ export default function Devices({ status }: { status: Status }) {
 
   return (
     <div className="fill-page devices-page">
-      <div className="group-title">局域网访问</div>
+      <div className="group-title t-sky">局域网访问</div>
       <div className="plist devices-lan">
         <div className="plist-row static">
           <div className="plist-main">
@@ -62,7 +62,7 @@ export default function Devices({ status }: { status: Status }) {
         </div>
       </div>
 
-      <div className="group-title">局域网设备</div>
+      <div className="group-title t-teal">局域网设备</div>
       <div className="plist tile-card devices-list">
         {devices.length === 0 ? (
           <div className="plist-row static">

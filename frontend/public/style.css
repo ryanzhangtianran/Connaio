@@ -28,6 +28,13 @@
   --good: #34c759;
   --warn: #ff9f0a;
   --bad: #ff453a;
+  /* curated section-title tones, tuned separately for light and dark glass */
+  --t-sky: #0284c7;
+  --t-purple: #9333ea;
+  --t-teal: #0d9488;
+  --t-indigo: #4f46e5;
+  --t-amber: #d97706;
+  --t-emerald: #059669;
   --control-h: 28px;
   --gap: 12px; /* between floating cards, and from them (and the sidebar) to the window edge */
   --sidebar-w: 168px;
@@ -57,12 +64,31 @@
   --pill: rgba(255, 255, 255, 0.08);
   --track: rgba(255, 255, 255, 0.1);
   --seg-on: #636366;
+  --t-sky: #38bdf8;
+  --t-purple: #c084fc;
+  --t-teal: #2dd4bf;
+  --t-indigo: #818cf8;
+  --t-amber: #fbbf24;
+  --t-emerald: #34d399;
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 html, body { background: transparent; } /* an opaque canvas would hide the window's blur */
 body { -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; cursor: default; }
 button { font: inherit; color: inherit; }
+
+/* slim translucent scrollbars across all webviews (WKWebView, WebView2, WebKitGTK) */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: rgba(0, 0, 0, 0.16);
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { border-width: 0; background: rgba(0, 0, 0, 0.34); }
+.dark ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); background-clip: content-box; }
+.dark ::-webkit-scrollbar-thumb:hover { border-width: 0; background: rgba(255, 255, 255, 0.36); }
 
 .app { display: flex; height: 100%; background: var(--bg); }
 
@@ -284,8 +310,13 @@ tr.muted td { color: var(--text-2); text-decoration: line-through; }
 .btn.on { background: var(--active); } /* a toggle that is on, e.g. 隐藏超时 */
 .tiles-empty { padding: 8px 4px; }
 .tile-title { font-weight: 500; font-size: 13px; }
-.tile-title.proxies { color: #c026d3; }
-.tile-title.groups { color: #0ea5e9; }
+.page :is(.group-title, .section-title, .tile-title) { color: var(--t-sky); }
+.page .t-sky, .tile-title.groups { color: var(--t-sky); }
+.page .t-purple, .tile-title.proxies { color: var(--t-purple); }
+.page .t-teal { color: var(--t-teal); }
+.page .t-indigo { color: var(--t-indigo); }
+.page .t-amber { color: var(--t-amber); }
+.page .t-emerald { color: var(--t-emerald); }
 .btn.small-btn, .table .btn { height: 24px; padding: 0 10px; font-size: 12px; border-radius: 6px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 12px; }
 .tile-wrap { position: relative; }
@@ -586,7 +617,7 @@ tr.muted td.rule-actions { text-decoration: none; }
 .config-hits { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .config-split { flex: 1; min-height: 0; display: flex; overflow: hidden; }
 .config-toc {
-  width: 176px; flex: none; overflow-y: auto; scrollbar-gutter: stable; padding: 8px 6px;
+  width: 176px; flex: none; overflow-y: auto; padding: 8px 6px;
   border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 1px;
 }
 .toc-empty { padding: 8px; }
@@ -630,7 +661,7 @@ tr.muted td.rule-actions { text-decoration: none; }
 .processes-page .fold-body .list-items { max-height: 160px; overflow-y: auto; }
 .processes-card { flex: 1; min-height: 120px; margin-top: 12px; display: flex; flex-direction: column; }
 .processes-card > .plist-tools { flex: none; border-top: 0; border-bottom: 1px solid var(--line); }
-.tree-rows { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.tree-rows { flex: 1; min-height: 0; overflow-y: auto; }
 .tree-rows > :first-child { border-top: 0; }
 /* proxy diagnostics: a compact utility window, white log under a toolbar */
 .sheet.diag-sheet { width: min(560px, calc(100vw - 40px)); }

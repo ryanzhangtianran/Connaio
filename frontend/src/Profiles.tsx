@@ -330,7 +330,7 @@ export default function Profiles() {
 
   return (
     <>
-      <div className="group-title">配置列表</div>
+      <div className="group-title t-sky">配置列表</div>
       <div className="plist">
         <div className="plist-rows">
           {list.length === 0 && !adding && <div className="plist-empty muted">还没有配置，从 URL 添加订阅或导入文件。</div>}
@@ -382,7 +382,7 @@ export default function Profiles() {
         {failed("add", "remove", "update", "updateAll", "use", "import")}
       </div>
 
-      <div className="group-title">配置文件{activeProfile ? ` · ${activeProfile.name}` : ""}</div>
+      <div className="group-title t-indigo">配置文件{activeProfile ? ` · ${activeProfile.name}` : ""}</div>
       <div className="plist config-card">
         <div className="plist-tools config-bar">
           <button className={`btn ${showToc ? "on" : ""}`} disabled={!activeId} onClick={() => setShowToc((v) => !v)}>目录</button>
@@ -455,7 +455,7 @@ export default function Profiles() {
         {failed("content", "format")}
       </div>
 
-      <div className="group-title">资源</div>
+      <div className="group-title t-teal">资源</div>
       <div className="plist">
         <div className="plist-row static">
           <div className="plist-main">
@@ -484,7 +484,7 @@ export default function Profiles() {
 
       {setting && <ProfileSettings profile={setting} onClose={() => setSetting(null)} />}
 
-      <div className="group-title">配置存储</div>
+      <div className="group-title t-purple">配置存储</div>
       <div className="plist">
         <div className="plist-row static">
           <div className="plist-main"><div className="plist-name">数据目录</div></div>
