@@ -155,7 +155,7 @@ button { font: inherit; color: inherit; }
 .dot.on { background: var(--good); }
 .dot.warn { background: var(--warn); }
 .dot.part { background: var(--warn); } /* partial enhancement: orange, as on the tray icon */
-.menu.events-menu { position: fixed; z-index: 30; left: calc(var(--sidebar-w) + var(--gap) + 8px); bottom: var(--gap); right: auto; top: auto; margin-top: 0; width: min(380px, calc(100vw - var(--sidebar-w) - 36px)); max-height: 420px; overflow: auto; padding: 12px 16px; border-radius: 14px; }
+.menu.events-menu { position: fixed; z-index: 30; left: calc(var(--sidebar-w) + 2 * var(--gap)); bottom: var(--gap); right: auto; top: auto; margin-top: 0; width: min(380px, calc(100vw - var(--sidebar-w) - 3 * var(--gap))); max-height: 420px; overflow: auto; padding: 12px 16px; border-radius: 14px; }
 .events-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 13px; color: var(--text-2); }
 .events-head .link, .events-head .link:hover { display: inline; width: auto; border: 0; background: none; padding: 0; font-size: 12px; color: var(--accent); }
 .event-row { padding: 8px 0; user-select: text; -webkit-user-select: text; }
