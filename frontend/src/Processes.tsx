@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { EnhancedService, SettingsService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import type { ProcessChoice, Status } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import { ListSetting, Switch, useSetting } from "./Settings";
+import { Icon } from "./icons";
 import { useFlip, usePoll } from "./hooks";
 import { cidr, plain, words } from "./format";
 
@@ -69,39 +70,36 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
   const partialNote = busy === "partial" ? "切换中…" : !rooted ? "需先在「通用」中授予 root 权限" : partial && mode === "tun" ? `${words.enhanced}已接管全部流量，关闭后恢复${words.partial}` : "";
 
   return (
-    <div className="processes-page">
-      <div className="group-title t-amber">{words.enhanced}</div>
-      <div className="plist">
-        <div className="plist-row static">
-          <div className="plist-main"><div className="plist-name">{words.enhanced}</div>{enhNote && <div className="muted small">{enhNote}</div>}</div>
-          <Switch on={full ?? mode === "tun"} disabled={off} onChange={(v) => { setFull(v); run("enh", EnhancedService.SetFull(v).catch((e) => { setFull(null); throw e; })); }} />
-        </div>
-      </div>
-
-      <div className="grouped"><div className="settings-card">
-        <div className="section-title t-indigo">路由排除</div>
-        <div className="settings-group">
+    <div className="fill-page processes-page">
+      <section className="card bento-card compact-bento">
+        <div className="bento-head"><span className="card-title t-amber"><Icon name="processes" className="card-icon" />{words.enhanced}</span></div>
+        <div className="bento-rows">
+          <div className="setting-row">
+            <div><div className="setting-title">{words.enhanced}</div>{enhNote && <div className="muted small">{enhNote}</div>}</div>
+            <div className="setting-control">
+              <Switch on={full ?? mode === "tun"} disabled={off} onChange={(v) => { setFull(v); run("enh", EnhancedService.SetFull(v).catch((e) => { setFull(null); throw e; })); }} />
+            </div>
+          </div>
           <ListSetting collapsible title="排除网段" path="tun.route-exclude-address" placeholder="如 192.168.0.0/16" fix={cidr} invalid="网段格式无效，如 192.168.0.0/16 或 10.1.2.3" />
         </div>
-      </div></div>
+      </section>
 
-      <div className="group-title t-sky">{words.partial}</div>
-      <div className="plist">
-        <div className="plist-row static">
-          <div className="plist-main"><div className="plist-name">{words.partial}</div>{partialNote && <div className="muted small">{partialNote}</div>}</div>
-          <Switch on={partial} disabled={off} onChange={(v) => { setPartial(v); run("partial", EnhancedService.SetPartial(v)); }} />
+      <section className={`card bento-card ${partial ? "processes-card" : "compact-bento"}`}>
+        <div className={`bento-head ${partial ? "" : "flush"}`}>
+          <span className="card-title t-sky"><Icon name="layers" className="card-icon" />{words.partial}</span>
+          <div className="actions">
+            {partialNote && <span className="muted small">{partialNote}</span>}
+            <Switch on={partial} disabled={off} onChange={(v) => { setPartial(v); run("partial", EnhancedService.SetPartial(v)); }} />
+          </div>
         </div>
-      </div>
-
-      {partial && (
-        <div className="plist tree processes-card">
-          <div className="plist-tools">
+        {partial && <>
+          <div className="bento-toolbar">
             <input data-search className="dash-search" placeholder="搜索" value={query} onChange={(e) => setQuery(e.target.value)} />
             <span className="grow" />
-            <button className="btn" onClick={pick}>{words.pickApp}</button>
-            <button className="btn" onClick={load}>刷新</button>
+            <button className="btn small-btn" onClick={pick}>{words.pickApp}</button>
+            <button className="btn small-btn" onClick={load}>刷新</button>
           </div>
-          <div className="tree-rows" ref={flip.ref}>
+          <div className="tree tree-rows" ref={flip.ref}>
             {showTools && <details className="plist-group">
               <summary className="plist-row static">
                 <div className="plist-main"><div className="plist-name">命令行工具</div></div>
@@ -143,8 +141,8 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
               );
             })}
           </div>
-        </div>
-      )}
+        </>}
+      </section>
     </div>
   );
 }

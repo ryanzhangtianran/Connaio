@@ -6,6 +6,7 @@ import type { Profile } from "../bindings/github.com/ryanzhangtianran/Connaio/in
 import { ago, errText, plain, sizeText, words } from "./format";
 import { on, useConfirm } from "./hooks";
 import Dialog from "./Dialog";
+import { Icon } from "./icons";
 import { highlightYaml } from "./yamlHighlight";
 
 const host = (url: string) => { try { return new URL(url).host; } catch { return url; } };
@@ -350,9 +351,24 @@ export default function Profiles() {
 
   return (
     <>
-      <div className="group-title t-sky">配置列表</div>
-      <div className="plist">
-        <div className="plist-rows">
+      <section className="card bento-card compact-bento profiles-list-card">
+        <div className="bento-head">
+          <span className="card-title t-sky"><Icon name="profiles" className="card-icon" />配置列表</span>
+          <div className="actions">
+            <button className="btn small-btn" title="从 URL 添加订阅" aria-label="从 URL 添加订阅" onClick={startAdding}>＋</button>
+            <button className={`btn small-btn ${armed === "remove" ? "armed" : ""}`} title="删除所选配置" disabled={!activeProfile || !!busy}
+              onClick={() => activeProfile && confirm("remove", () => run("remove", () => ProfileService.Remove(activeProfile.id).then(() => {
+                setSel("");
+                setDrafts((d) => { const n = { ...d }; delete n[activeProfile.id]; return n; });
+              })))}>{armed === "remove" ? "确认删除" : "－"}</button>
+            <button className="btn small-btn" disabled={!activeProfile?.url || !!busy} onClick={() => activeProfile && run("update", () => ProfileService.Update(activeProfile.id))}>{busy === "update" ? "更新中…" : "更新"}</button>
+            <button className="btn small-btn" disabled={!list.some((p) => p.url) || !!busy} onClick={() => run("updateAll", () => ProfileService.UpdateAll())}>{busy === "updateAll" ? "更新中…" : "全部更新"}</button>
+            <button className="btn small-btn" disabled={!activeProfile || !!busy} onClick={() => activeProfile && setSetting(activeProfile)}>设置</button>
+            <button className="btn small-btn" disabled={!!busy} onClick={() => run("import", () => ProfileService.ImportFile())}>导入</button>
+            <button className="btn small-btn" disabled={!activeProfile || activeProfile.id === data.current || !!busy} onClick={() => activeProfile && use(activeProfile.id)}>{busy === "use" ? "切换中…" : "使用"}</button>
+          </div>
+        </div>
+        <div className="plist-rows bento-inset">
           {list.length === 0 && !adding && <div className="plist-empty muted">还没有配置，从 URL 添加订阅或导入文件。</div>}
           {list.map((p) => {
             const used = p.usage ? p.usage.upload + p.usage.download : 0;
@@ -378,34 +394,20 @@ export default function Profiles() {
           })}
         </div>
         {adding && (
-          <div className="plist-add">
+          <div className="plist-add bento-inset">
             <input className="profile-name-input" placeholder="名称（可选）" value={name} onChange={(e) => setName(e.target.value)} />
             <input {...plain} placeholder="订阅链接 https://…" value={link} autoFocus onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} className="grow" />
             <button className="btn primary" disabled={!link || !!busy} onClick={add}>{busy === "add" ? "下载中…" : "添加"}</button>
             <button className="btn" onClick={() => setAdding(false)}>取消</button>
           </div>
         )}
-        <div className="plist-tools">
-          <button className="btn" title="从 URL 添加订阅" aria-label="从 URL 添加订阅" onClick={startAdding}>＋</button>
-          <button className={`btn ${armed === "remove" ? "armed" : ""}`} title="删除所选配置" disabled={!activeProfile || !!busy}
-            onClick={() => activeProfile && confirm("remove", () => run("remove", () => ProfileService.Remove(activeProfile.id).then(() => {
-              setSel("");
-              setDrafts((d) => { const n = { ...d }; delete n[activeProfile.id]; return n; });
-            })))}>{armed === "remove" ? "确认删除" : "－"}</button>
-          <button className="btn" disabled={!activeProfile?.url || !!busy} onClick={() => activeProfile && run("update", () => ProfileService.Update(activeProfile.id))}>{busy === "update" ? "更新中…" : "更新"}</button>
-          <button className="btn" disabled={!list.some((p) => p.url) || !!busy} onClick={() => run("updateAll", () => ProfileService.UpdateAll())}>{busy === "updateAll" ? "更新中…" : "全部更新"}</button>
-          <button className="btn" disabled={!activeProfile || !!busy} onClick={() => activeProfile && setSetting(activeProfile)}>设置</button>
-          <button className="btn" disabled={!!busy} onClick={() => run("import", () => ProfileService.ImportFile())}>导入</button>
-          <span className="grow" />
-          <button className="btn" disabled={!activeProfile || activeProfile.id === data.current || !!busy} onClick={() => activeProfile && use(activeProfile.id)}>{busy === "use" ? "切换中…" : "使用"}</button>
-        </div>
         {failed("add", "remove", "update", "updateAll", "use", "import")}
-      </div>
+      </section>
 
-      <div className="group-title t-indigo">配置文件</div>
-      <div className="plist config-card">
-        <div className="plist-tools config-bar">
-          <button className={`btn ${showToc ? "on" : ""}`} onClick={() => setShowToc((v) => !v)}>目录</button>
+      <section className="card bento-card config-card">
+        <div className="bento-head config-head">
+          <span className="card-title t-indigo"><Icon name="edit" className="card-icon" />配置文件</span>
+          <button className={`btn small-btn ${showToc ? "on" : ""}`} onClick={() => setShowToc((v) => !v)}>目录</button>
           <input data-search className="dash-search config-search" placeholder="搜索内容" value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); jumpMatch(e.shiftKey ? -1 : 1); } }} />
@@ -415,13 +417,15 @@ export default function Profiles() {
             </span>
           )}
           <span className="grow" />
-          <button className="btn" disabled={!text || !!busy} onClick={() => run("format", () => ProfileService.Format(text).then(setText))}>格式化</button>
-          <button className="btn" disabled={!dirty || !!busy} onClick={() => setDrafts((d) => { const n = { ...d }; delete n[activeId]; return n; })}>还原</button>
-          <button className="btn primary" disabled={!dirty || !!busy} onClick={saveContent}>
-            {busy === "content" ? "应用中…" : "保存并应用"}
-          </button>
+          <div className="actions">
+            <button className="btn small-btn" disabled={!text || !!busy} onClick={() => run("format", () => ProfileService.Format(text).then(setText))}>格式化</button>
+            <button className="btn small-btn" disabled={!dirty || !!busy} onClick={() => setDrafts((d) => { const n = { ...d }; delete n[activeId]; return n; })}>还原</button>
+            <button className="btn small-btn primary" disabled={!dirty || !!busy} onClick={saveContent}>
+              {busy === "content" ? "应用中…" : "保存并应用"}
+            </button>
+          </div>
         </div>
-        <div className="config-split">
+        <div className="config-split bento-inset">
           {showToc && (
             <aside className="config-toc" aria-label="配置目录">
               {toc.length === 0 ? (
@@ -472,21 +476,22 @@ export default function Profiles() {
           </div>
         </div>
         {failed("content", "format")}
-      </div>
+      </section>
 
-      <div className="group-title t-teal">资源</div>
-      <div className="plist">
-        <div className="plist-row static">
-          <div className="plist-main">
-            <div className="plist-name">规则集与节点集</div>
-            <div className="muted small">{resources.length ? `${resources.filter((r) => r.kind === "rule").length} 个规则集 · ${resources.filter((r) => r.kind === "proxy").length} 个节点集` : "当前配置没有规则集或节点集"}</div>
+      <section className="card bento-card compact-bento">
+        <div className={`bento-head ${showRes ? "" : "flush"}`}>
+          <span className="card-title t-teal">
+            <Icon name="layers" className="card-icon" />资源
+            <span className="chip">{resources.length ? `${resources.filter((r) => r.kind === "rule").length} 规则集 · ${resources.filter((r) => r.kind === "proxy").length} 节点集` : "无"}</span>
+          </span>
+          <div className="actions">
+            {resources.length > 0 && <button className="btn small-btn" onClick={() => setShowRes(!showRes)}>{showRes ? "收起" : "展开"}</button>}
+            <button className="btn small-btn" disabled={!resources.some((r) => r.vehicle === "HTTP") || !!busy}
+              onClick={() => run("res", () => Promise.all(resources.filter((r) => r.vehicle === "HTTP").map((r) => CoreService.UpdateResource(r.kind, r.name))).then(loadResources))}>{busy === "res" && !updating ? "更新中…" : "全部更新"}</button>
+            <button className="btn small-btn" disabled={!!busy} onClick={() => run("geo", () => CoreService.UpdateGeo())}>{busy === "geo" ? "更新中…" : "更新 GeoIP 数据库"}</button>
           </div>
-          {resources.length > 0 && <button className="btn small-btn" onClick={() => setShowRes(!showRes)}>{showRes ? "收起" : "展开"}</button>}
-          <button className="btn small-btn" disabled={!resources.some((r) => r.vehicle === "HTTP") || !!busy}
-            onClick={() => run("res", () => Promise.all(resources.filter((r) => r.vehicle === "HTTP").map((r) => CoreService.UpdateResource(r.kind, r.name))).then(loadResources))}>{busy === "res" && !updating ? "更新中…" : "全部更新"}</button>
-          <button className="btn small-btn" disabled={!!busy} onClick={() => run("geo", () => CoreService.UpdateGeo())}>{busy === "geo" ? "更新中…" : "更新 GeoIP 数据库"}</button>
         </div>
-        {showRes && <div className="plist-rows resource-rows">
+        {showRes && <div className="plist-rows resource-rows bento-inset">
           {resources.map((r) => (
             <div key={`${r.kind}:${r.name}`} className="plist-row static sub">
               <div className="plist-main">
@@ -499,23 +504,27 @@ export default function Profiles() {
           ))}
         </div>}
         {failed("res", "geo")}
-      </div>
+      </section>
 
       {setting && <ProfileSettings profile={setting} onClose={() => setSetting(null)} />}
 
-      <div className="group-title t-purple">配置存储</div>
-      <div className="plist">
-        <div className="plist-row static">
-          <div className="plist-main"><div className="plist-name">数据目录</div></div>
-          <button className="btn" onClick={() => SettingsService.OpenDataDir()}>{words.showInFiles}</button>
-        </div>
-        <div className="plist-row static">
-          <div className="plist-main"><div className="plist-name">备份与恢复</div></div>
-          <button className="btn" disabled={!!busy} onClick={() => run("backup", () => SettingsService.ExportBackup())}>导出</button>
-          <button className={`btn ${armed === "restore" ? "armed" : ""}`} disabled={!!busy} onClick={() => confirm("restore", () => run("backup", () => SettingsService.ImportBackup()))}>{armed === "restore" ? "确认覆盖当前配置" : "恢复"}</button>
+      <section className="card bento-card compact-bento">
+        <div className="bento-head"><span className="card-title t-purple"><Icon name="general" className="card-icon" />配置存储</span></div>
+        <div className="bento-rows">
+          <div className="setting-row">
+            <div><div className="setting-title">数据目录</div></div>
+            <div className="setting-control"><button className="btn ctl" onClick={() => SettingsService.OpenDataDir()}>{words.showInFiles}</button></div>
+          </div>
+          <div className="setting-row">
+            <div><div className="setting-title">备份与恢复</div></div>
+            <div className="setting-control">
+              <button className="btn ctl" disabled={!!busy} onClick={() => run("backup", () => SettingsService.ExportBackup())}>导出</button>
+              <button className={`btn ctl ${armed === "restore" ? "armed" : ""}`} disabled={!!busy} onClick={() => confirm("restore", () => run("backup", () => SettingsService.ImportBackup()))}>{armed === "restore" ? "确认覆盖当前配置" : "恢复"}</button>
+            </div>
+          </div>
         </div>
         {failed("backup")}
-      </div>
+      </section>
     </>
   );
 }

@@ -128,9 +128,9 @@ export default function Tunnels({ status }: { status: Status }) {
 
   return (
     <div className="fill-page tunnels-page">
-      <div className="tile-head"><span className="tile-title t-sky">隧道</span></div>
-      <div className="plist tile-card tunnels-list">
-        <div className="tile-scroll">
+      <section className="card bento-card tunnels-list">
+        <div className="bento-head"><span className="card-title t-sky"><Icon name="tunnels" className="card-icon" />隧道</span></div>
+        <div className="bento-body">
           <div className="tiles">
             {tunnels.map((t) => {
               const forwards = t.forwards ?? [];
@@ -148,14 +148,14 @@ export default function Tunnels({ status }: { status: Status }) {
             <AddTile label="添加隧道" empty={tunnels.length === 0} disabled={!status.running} onClick={() => setDialog(true)} />
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="tile-head"><span className="tile-title t-teal">实时链路</span></div>
-      <div className="plist tile-card tunnels-live">
-        <div className="tile-scroll">
+      <section className="card bento-card tunnels-live">
+        <div className="bento-head"><span className="card-title t-teal"><Icon name="activity" className="card-icon" />实时链路</span></div>
+        <div className="bento-body">
           <LiveRoutes conns={conns} tunnels={tunnels} mine={mine} mixedPort={mixedPort} rates={rates} />
         </div>
-      </div>
+      </section>
 
       {open && openTunnel && (
         <div className="menu members detail" style={open.style} onClick={(e) => e.stopPropagation()}>

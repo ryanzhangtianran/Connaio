@@ -7,6 +7,7 @@ import GroupDialog from "./GroupDialog";
 import { anchorPos, on, useClickAway, useConfirm } from "./hooks";
 import { errText } from "./format";
 import { AddTile } from "./Settings";
+import { Icon } from "./icons";
 
 const builtin = new Set(["Direct", "Reject", "RejectDrop", "Compatible", "Pass", "Dns"]);
 let lastTested = 0; // when the page last probed every node on open; not again within 5 minutes
@@ -112,14 +113,15 @@ export default function Proxies({ status }: { status: Status }) {
 
   return (
     <div className="fill-page proxies-page">
-      <div className="tile-head">
-        <span className="tile-title proxies">代理</span>
-        <span className="grow" />
-        <button className={`btn small-btn ${hideDead ? "on" : ""}`} onClick={() => setHideDead(!hideDead)}>{hideDead ? "显示超时" : "隐藏超时"}</button>
-        <button className="btn small-btn" disabled={testing || !status.running} onClick={testAll}>{testing ? "测试中…" : "测试全部"}</button>
-      </div>
-      <div className="plist tile-card proxies-nodes">
-        <div className="tile-scroll">
+      <section className="card bento-card proxies-nodes">
+        <div className="bento-head">
+          <span className="card-title t-purple"><Icon name="proxies" className="card-icon" />代理<span className="chip">{nodes.length}</span></span>
+          <div className="actions">
+            <button className={`btn small-btn ${hideDead ? "on" : ""}`} onClick={() => setHideDead(!hideDead)}>{hideDead ? "显示超时" : "隐藏超时"}</button>
+            <button className="btn small-btn" disabled={testing || !status.running} onClick={testAll}>{testing ? "测试中…" : "测试全部"}</button>
+          </div>
+        </div>
+        <div className="bento-body">
           <div className="tiles">
             {shownNodes.map((p) => {
               const selected = mode === "global" && global?.now === p.name;
@@ -139,13 +141,13 @@ export default function Proxies({ status }: { status: Status }) {
             {!loaded && status.running && <div className="muted tiles-empty">加载中…</div>}
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="tile-head">
-        <span className="tile-title groups">策略组</span>
-      </div>
-      <div className="plist tile-card proxies-groups">
-        <div className="tile-scroll">
+      <section className="card bento-card proxies-groups">
+        <div className="bento-head">
+          <span className="card-title t-sky"><Icon name="layers" className="card-icon" />策略组<span className="chip">{shownGroups.length}</span></span>
+        </div>
+        <div className="bento-body">
           <div className="tiles">
             {shownGroups.map((g) => (
               <div key={g.name} className="tile-wrap">
@@ -161,7 +163,7 @@ export default function Proxies({ status }: { status: Status }) {
             <AddTile label="添加策略组" empty={shownGroups.length === 0} disabled={!status.running} onClick={() => setDialog("group")} />
           </div>
         </div>
-      </div>
+      </section>
 
       {open && openGroup && (
         <div className="menu members" style={open.style} onClick={(e) => e.stopPropagation()}>

@@ -3,6 +3,7 @@ import { CoreService, EnhancedService, ProfileService, SettingsService, SystemPr
 import type { About, DNSLeak, LeakServer, Update, UpdateProgress } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import { on } from "./hooks";
 import Dialog from "./Dialog";
+import { Icon } from "./icons";
 import { copyText, errText, platform, plain, sizeText, words, validPort } from "./format";
 
 
@@ -16,13 +17,17 @@ function Row({ title, desc, list, children }: { title: string; desc?: React.Reac
   );
 }
 
-// Section is one grouped settings card: its heading above, and its rows in a rounded card that scrolls inside if space runs out.
-function Section({ title, tone = "sky", children }: { title?: string; tone?: "sky" | "purple" | "teal" | "indigo" | "amber" | "emerald"; children: React.ReactNode }) {
+// Section is one Activity-style Bento card: colored icon+title inside at the top, rows scrolling inside if space runs out.
+function Section({ title, icon, tone = "sky", children }: { title?: string; icon?: string; tone?: "sky" | "purple" | "teal" | "indigo" | "amber" | "emerald"; children: React.ReactNode }) {
   return (
-    <div className="settings-card">
-      {title && <div className={`section-title t-${tone}`}>{title}</div>}
-      <div className="settings-group">{children}</div>
-    </div>
+    <section className="card bento-card compact-bento">
+      {title && (
+        <div className="bento-head">
+          <span className={`card-title t-${tone}`}>{icon && <Icon name={icon} className="card-icon" />}{title}</span>
+        </div>
+      )}
+      <div className="bento-rows">{children}</div>
+    </section>
   );
 }
 
@@ -95,7 +100,7 @@ function Appearance() {
   const theme = get("theme") || "system";
   const now = get("accent") || get("accent.light") || accents[0]; // accent.light: the light mode's, when each mode had its own
   return (
-    <Section title="外观" tone="amber">
+    <Section title="外观" icon="edit" tone="amber">
       <Row title="外观模式">
         <Seg options={[["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]]} value={theme} onChange={(v) => set("theme", v)} />
       </Row>
@@ -123,7 +128,7 @@ function ProxySettings({ port }: { port: number }) {
     ? `$env:HTTP_PROXY="http://127.0.0.1:${port}"; $env:HTTPS_PROXY="http://127.0.0.1:${port}"; $env:ALL_PROXY="socks5://127.0.0.1:${port}"`
     : `export http_proxy=http://127.0.0.1:${port} https_proxy=http://127.0.0.1:${port} all_proxy=socks5://127.0.0.1:${port}`;
   return (
-    <Section title="代理" tone="purple">
+    <Section title="代理" icon="shuffle" tone="purple">
       <Row title="不经代理" desc={bypass.length ? `${bypass.slice(0, 3).join("、")}${bypass.length > 3 ? ` 等 ${bypass.length} 项` : ""}` : undefined}>
         <button className="btn ctl" onClick={() => setEditingBypass(true)}>编辑</button>
       </Row>
@@ -185,7 +190,7 @@ export function General() {
 
   return (
     <>
-      <Section title="内核" tone="sky">
+      <Section title="内核" icon="general" tone="sky">
         <Row title="代理端口">
           <input className="ctl" value={portText} onChange={(e) => setPortText(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && (validPort(portText) && portText !== String(port) ? setPort(Number(portText)) : setPortText(String(port)))}
@@ -206,7 +211,7 @@ export function General() {
 
       <ProxySettings port={port} />
 
-      <Section title="应用" tone="teal">
+      <Section title="应用" icon="window" tone="teal">
         <Row title="开机时启动">
           <Switch on={login} onChange={(v) => { setLogin(v); run(SettingsService.SetLaunchAtLogin(v)); }} />
         </Row>
@@ -219,7 +224,7 @@ export function General() {
 
       <Appearance />
 
-      <Section title="关于" tone="emerald">
+      <Section title="关于" icon="about" tone="emerald">
         <Row title={`Connaio ${about?.version ?? ""}`} desc={update ? (update.newer ? `发现新版本 ${update.latest}，从 GitHub Releases 下载安装后自动重启` : "已是最新版本") : undefined}>
           {updating || update?.newer
             ? <button className="btn ctl" disabled={updating || !!busy} onClick={startUpdate}>{updating ? updateLabel(progress) : "更新"}</button>
@@ -346,9 +351,11 @@ function UpstreamCard() {
   };
 
   return (
-    <div className="settings-card dns-upstream-card">
-      <div className="section-title t-indigo">上游服务器</div>
-      <div className="settings-group dns-split">
+    <section className="card bento-card compact-bento dns-upstream-card">
+      <div className="bento-head">
+        <span className="card-title t-indigo"><Icon name="tunnels" className="card-icon" />上游服务器</span>
+      </div>
+      <div className="dns-split bento-inset">
         <aside className="dns-split-nav">
           {listTabs.map((t) => (
             <button key={t.key} type="button" className={`dash-item ${tab === t.key ? "active" : ""}`} onClick={() => switchTab(t.key)}>
@@ -388,7 +395,7 @@ function UpstreamCard() {
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -464,7 +471,7 @@ export function Dns() {
   const filterSummary = filterItems.length ? `${filterItems[0]}${filterItems.length > 1 ? ` 等 ${filterItems.length} 项` : ""}` : "未设置";
   return (
     <>
-      <Section title="基本" tone="sky">
+      <Section title="基本" icon="dns" tone="sky">
         <Row title="启用 DNS"><Switch on={enable} onChange={setEnable} /></Row>
         <Row title="模式">
           <Seg options={[["fake-ip", "FAKE-IP"], ["redir-host", "REDIR-HOST"]]} value={mode} onChange={setMode} />
@@ -479,7 +486,7 @@ export function Dns() {
 
       <UpstreamCard />
 
-      <Section title="Fake-IP" tone="purple">
+      <Section title="Fake-IP" icon="layers" tone="purple">
         <Row title="地址段">
           <div className="inline">
             <input value={rangeText} onChange={(e) => setRangeText(e.target.value)} style={{ width: 160 }} />
@@ -498,12 +505,12 @@ export function Dns() {
         )}
       </Section>
 
-      <Section title="系统" tone="teal">
+      <Section title="系统" icon="general" tone="teal">
         <Row title="跟随系统分域名 DNS"><Switch on={split} onChange={setSplit} /></Row>
         <Row title="使用系统 HOSTS"><Switch on={hosts} onChange={setHosts} /></Row>
       </Section>
 
-      <Section title="检测" tone="emerald">
+      <Section title="检测" icon="wrench" tone="emerald">
         <LeakTest />
       </Section>
     </>

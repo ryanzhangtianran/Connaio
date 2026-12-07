@@ -131,11 +131,11 @@ export default function App() {
     { key: "devices", title: "设备", page: <Devices status={status} /> },
     { key: "rules", title: "规则", page: <Rules status={status} /> },
     { key: "processes", title: "增强", page: <Processes status={status} mode={enhanced} rooted={rooted} /> },
-    { key: "profiles", title: "配置", page: <div className="grouped profiles-page"><Profiles /></div> },
-    { key: "dns", title: "DNS", page: <div className="grouped dns-page"><Dns /></div> },
+    { key: "profiles", title: "配置", page: <div className="fill-page profiles-page"><Profiles /></div> },
+    { key: "dns", title: "DNS", page: <div className="fill-page dns-page"><Dns /></div> },
     { key: "dashboard", title: "连接", page: <Dashboard status={status} /> },
     { key: "logs", title: "日志", page: <Logs /> },
-    { key: "general", title: "通用", page: <div className="grouped"><General /></div> },
+    { key: "general", title: "通用", page: <div className="fill-page general-page"><General /></div> },
   ];
 
   return (

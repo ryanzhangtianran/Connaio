@@ -3,6 +3,7 @@ import { CoreService, DeviceService } from "../bindings/github.com/ryanzhangtian
 import type { Device, LanInfo, Status } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import { errText, sizeText } from "./format";
 import { Seg, Switch } from "./Settings";
+import { Icon } from "./icons";
 import { anchorPos, useClickAway, usePoll } from "./hooks";
 
 function PolicyMenu({ device, policies, style, onDone }: { device: Device; policies: string[]; style: React.CSSProperties; onDone: () => void }) {
@@ -49,27 +50,29 @@ export default function Devices({ status }: { status: Status }) {
 
   return (
     <div className="fill-page devices-page">
-      <div className="group-title t-sky">局域网访问</div>
-      <div className="plist devices-lan">
-        <div className="plist-row static">
-          <div className="plist-main">
-            <div className="plist-name">允许局域网设备连接</div>
-            {lan?.allowLan && (
-              <div className="muted small">HTTP / SOCKS5 代理 {(lan.addresses ?? []).join(" / ")} 端口 {lan.port}</div>
-            )}
+      <section className="card bento-card compact-bento devices-lan">
+        <div className="bento-head"><span className="card-title t-sky"><Icon name="devices" className="card-icon" />局域网访问</span></div>
+        <div className="bento-rows">
+          <div className="setting-row">
+            <div>
+              <div className="setting-title">允许局域网设备连接</div>
+              {lan?.allowLan && (
+                <div className="muted small">HTTP / SOCKS5 代理 {(lan.addresses ?? []).join(" / ")} 端口 {lan.port}</div>
+              )}
+            </div>
+            <div className="setting-control">
+              <Switch on={!!lan?.allowLan} disabled={!status.running} onChange={(on) => { if (lan) setLan({ ...lan, allowLan: on }); DeviceService.SetAllowLan(on).finally(load); }} />
+            </div>
           </div>
-          <Switch on={!!lan?.allowLan} disabled={!status.running} onChange={(on) => { if (lan) setLan({ ...lan, allowLan: on }); DeviceService.SetAllowLan(on).finally(load); }} />
         </div>
-      </div>
+      </section>
 
-      <div className="group-title t-teal">局域网设备</div>
-      <div className="plist tile-card devices-list">
-        {devices.length === 0 ? (
-          <div className="plist-row static">
-            <div className="plist-main muted">{lan?.allowLan ? "还没有设备连接" : "未开启局域网访问"}</div>
-          </div>
-        ) : (
-          <div className="tile-scroll">
+      <section className="card bento-card devices-list">
+        <div className="bento-head"><span className="card-title t-teal"><Icon name="layers" className="card-icon" />局域网设备</span></div>
+        <div className="bento-body">
+          {devices.length === 0 ? (
+            <div className="pane-empty muted small">{lan?.allowLan ? "还没有设备连接" : "未开启局域网访问"}</div>
+          ) : (
             <div className="tiles">
               {devices.map((d) => (
                 <div key={d.ip} className="tile-wrap">
@@ -82,9 +85,9 @@ export default function Devices({ status }: { status: Status }) {
                 </div>
               ))}
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      </section>
 
       {open && openDevice && (
         <PolicyMenu device={openDevice} policies={policies} style={open.style} onDone={() => { setOpen(null); load(); }} />
