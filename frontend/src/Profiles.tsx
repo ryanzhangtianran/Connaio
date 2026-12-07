@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Clipboard } from "@wailsio/runtime";
 import { CoreService, ProfileService, SettingsService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
-import type { Offer, Profiles as ProfilesData, Resource } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
+import type { Offer, OverrideParts, Profiles as ProfilesData, Resource } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import type { Profile } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/profile";
-import { ago, errText, plain, sizeText, words } from "./format";
+import { ago, copyText, errText, plain, sizeText, words } from "./format";
 import { on, useConfirm } from "./hooks";
 import Dialog from "./Dialog";
+import { Seg } from "./Settings";
 import { highlightYaml } from "./yamlHighlight";
 
 const host = (url: string) => { try { return new URL(url).host; } catch { return url; } };
@@ -51,9 +52,9 @@ function parseOutline(text: string): TocSection[] {
   }
 
   const sections: (TocSection & { _scalar?: boolean; _firstKey?: string })[] = [];
-  const namedSeq = new Set(["proxies", "proxy-groups", "listeners", "tunnels"]);
+  const namedSeq = new Set(["proxies", "proxy-groups", "prepend-proxies", "prepend-proxy-groups", "listeners", "tunnels", "reverse-tunnels"]);
   const mapChildren = new Set(["proxy-providers", "rule-providers", "sub-rules"]);
-  const countOnly = new Set(["rules", "hosts"]);
+  const countOnly = new Set(["rules", "prepend-rules", "append-rules", "hosts"]);
   const nameInFlow = /\bname\s*:\s*(?:"([^"]+)"|'([^']+)'|([^,}#]+))/;
   const nameInBlock = /^\s+name\s*:\s*(?:"([^"]+)"|'([^']+)'|([^#]+))/;
 
@@ -135,7 +136,7 @@ function parseOutline(text: string): TocSection[] {
       for (let j = idx + 1; j < endIdx; j++) {
         const t = lines[j].clean.trim();
         if (!t || t.startsWith("#")) continue;
-        if (lower === "rules" ? t.startsWith("-") : t.includes(":")) count++;
+        if (lower.endsWith("rules") ? t.startsWith("-") : t.includes(":")) count++;
       }
     }
 
@@ -172,8 +173,15 @@ export default function Profiles() {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [link, setLink] = useState("");
+  const [view, setView] = useState<"built" | "raw" | "override">("built");
+  const [part, setPart] = useState<keyof OverrideParts>("clash");
+  const [built, setBuilt] = useState<{ id: string; text: string }>({ id: "", text: "" });
   const [saved, setSaved] = useState<{ id: string; text: string }>({ id: "", text: "" });
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [overrideParts, setOverrideParts] = useState<OverrideParts>({ clash: "", connaio: "" });
+  const [overrideSaved, setOverrideSaved] = useState<OverrideParts>({ clash: "", connaio: "" });
+  const [rev, setRev] = useState(0); // bumped when settings/overrides change so 生效配置 refreshes
+  const [copied, setCopied] = useState(false);
   const [loadingContent, setLoadingContent] = useState(false);
   const [showToc, setShowToc] = useState(true);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -191,19 +199,27 @@ export default function Profiles() {
 
   const loadResources = () => CoreService.Resources().then((r) => setResources(r ?? []), () => setResources([]));
   const load = useCallback(() => ProfileService.Profiles().then(setData), []);
+  const loadParts = useCallback(() => ProfileService.OverrideParts().then((p) => { setOverrideParts(p); setOverrideSaved(p); }), []);
+  const overrideDirty = overrideParts.clash !== overrideSaved.clash || overrideParts.connaio !== overrideSaved.connaio;
+  const overrideDirtyRef = useRef(overrideDirty);
+  overrideDirtyRef.current = overrideDirty;
 
   useEffect(() => {
     load();
+    loadParts();
     loadResources();
     // a provider's 一键导入 fills the add box: the user adds it
     const offer = (o: Offer | null) => { if (o) { setAdding(true); setLink(o.url); setName(o.name); } };
     ProfileService.Offered().then(offer);
+    const refresh = () => { setRev((n) => n + 1); if (!overrideDirtyRef.current) loadParts(); };
     const offs = [
-      on("profiles", (d) => { setData(d); loadResources(); }),
+      on("profiles", (d) => { setData(d); loadResources(); refresh(); }),
+      on("setting", refresh),
+      on("enhanced", refresh),
       on("offer", () => ProfileService.Offered().then(offer)),
     ];
     return () => offs.forEach((off) => off());
-  }, [load]);
+  }, [load, loadParts]);
 
   const list = data.profiles ?? [];
   const selected = list.find((p) => p.id === sel);
@@ -226,12 +242,30 @@ export default function Profiles() {
     return () => { cancelled = true; };
   }, [activeId, activeUpdated]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingContent(true);
+    ProfileService.BuiltContent(activeId)
+      .then((text) => { if (!cancelled) setBuilt({ id: activeId, text }); })
+      .catch((e) => { if (!cancelled) setError({ key: "content", text: errText(e, "生成生效配置失败") }); })
+      .finally(() => { if (!cancelled) setLoadingContent(false); });
+    return () => { cancelled = true; };
+  }, [activeId, activeUpdated, rev]);
+
   const savedText = saved.id === activeId ? saved.text : "";
-  const text = activeId && activeId in drafts ? drafts[activeId] : savedText;
-  const dirty = !!activeId && activeId in drafts && drafts[activeId] !== savedText;
+  const rawText = activeId && activeId in drafts ? drafts[activeId] : savedText;
+  const rawDirty = !!activeId && activeId in drafts && drafts[activeId] !== savedText;
+  const builtText = built.id === activeId ? built.text : "";
+  const readOnly = view === "built";
+  const text = view === "built" ? builtText : view === "raw" ? rawText : overrideParts[part];
+  const dirty = view === "raw" ? rawDirty : view === "override" ? overrideDirty : false;
 
   const setText = (next: string) => {
-    if (!activeId) return;
+    if (view === "override") {
+      setOverrideParts((p) => ({ ...p, [part]: next }));
+      return;
+    }
+    if (view !== "raw" || !activeId) return;
     setDrafts((d) => {
       if (next === savedText) {
         if (!(activeId in d)) return d;
@@ -260,12 +294,12 @@ export default function Profiles() {
     return out;
   }, [text, search]);
 
-  useEffect(() => { setMatchIdx(-1); }, [search, activeId]);
+  useEffect(() => { setMatchIdx(-1); }, [search, activeId, view, part]);
   useEffect(() => {
     if (editorRef.current) { editorRef.current.scrollTop = 0; editorRef.current.scrollLeft = 0; }
     if (hlRef.current) { hlRef.current.scrollTop = 0; hlRef.current.scrollLeft = 0; }
     setActiveLine(0);
-  }, [activeId]);
+  }, [activeId, view, part]);
 
   const activeSectionId = useMemo(() => {
     let cur = toc[0]?.id ?? "";
@@ -322,15 +356,22 @@ export default function Profiles() {
   const use = (id: string) => !busy && id !== data.current && run("use", () => ProfileService.Select(id));
   const add = () => !busy && link && run("add", () => ProfileService.Add(name, link).then(() => { setName(""); setLink(""); setAdding(false); }));
   const saveContent = () => {
-    if (!activeId || !dirty || busy) return;
-    const id = activeId, next = text;
+    if (!dirty || busy || readOnly) return;
+    if (view === "override") {
+      run("override", () => ProfileService.SetOverrideParts(overrideParts).then(loadParts).then(() => { setRev((n) => n + 1); loadResources(); }));
+      return;
+    }
+    if (!activeId) return;
+    const id = activeId, next = rawText;
     run("content", () => ProfileService.SetContent(id, next).then(() => {
       setSaved({ id, text: next });
       setDrafts((d) => { const n = { ...d }; delete n[id]; return n; });
+      setRev((n) => n + 1);
       loadResources();
     }));
   };
   const onEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (readOnly) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       saveContent();
@@ -403,8 +444,12 @@ export default function Profiles() {
       <div className="group-title t-indigo">配置文件{activeProfile ? ` · ${activeProfile.name}` : ""}</div>
       <div className="plist config-card">
         <div className="plist-tools config-bar">
-          <button className={`btn ${showToc ? "on" : ""}`} disabled={!activeId} onClick={() => setShowToc((v) => !v)}>目录</button>
-          <input data-search className="dash-search config-search" placeholder="搜索内容" value={search} disabled={!activeId}
+          <button className={`btn ${showToc ? "on" : ""}`} onClick={() => setShowToc((v) => !v)}>目录</button>
+          <Seg className="config-view-seg" options={[["built", "生效配置"], ["raw", "源文件"], ["override", "覆写"]]} value={view} onChange={setView} />
+          {view === "override" && (
+            <Seg className="config-part-seg" options={[["clash", "Clash"], ["connaio", "Connaio"]]} value={part} onChange={setPart} />
+          )}
+          <input data-search className="dash-search config-search" placeholder="搜索内容" value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); jumpMatch(e.shiftKey ? -1 : 1); } }} />
           {search.trim() && (
@@ -413,13 +458,28 @@ export default function Profiles() {
             </span>
           )}
           <span className="grow" />
-          <button className="btn" disabled={!activeId || !!busy} onClick={() => run("format", () => ProfileService.Format(text).then(setText))}>格式化</button>
-          <button className="btn" disabled={!dirty || !!busy} onClick={() => activeId && setDrafts((d) => { const n = { ...d }; delete n[activeId]; return n; })}>还原</button>
-          <button className="btn primary" disabled={!dirty || !!busy} onClick={saveContent}>
-            {busy === "content" ? "应用中…" : "保存并应用"}
-          </button>
+          {view === "built" && (
+            <button className="btn" disabled={!text} onClick={() => { copyText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+              {copied ? "已复制" : "复制"}
+            </button>
+          )}
+          {view === "raw" && <>
+            <button className="btn" disabled={!activeId || !!busy} onClick={() => run("format", () => ProfileService.Format(rawText).then(setText))}>格式化</button>
+            <button className="btn" disabled={!dirty || !!busy} onClick={() => activeId && setDrafts((d) => { const n = { ...d }; delete n[activeId]; return n; })}>还原</button>
+            <button className="btn primary" disabled={!dirty || !!busy} onClick={saveContent}>
+              {busy === "content" ? "应用中…" : "保存并应用"}
+            </button>
+          </>}
+          {view === "override" && <>
+            <button className="btn" disabled={overrideDirty || !!busy} title={overrideDirty ? "先保存或还原改动" : "合并 YAML 文件"} onClick={() => run("importOverride", () => ProfileService.ImportOverride().then(loadParts).then(() => setRev((n) => n + 1)))}>导入</button>
+            <button className={`btn ${armed === "clear" ? "armed" : ""}`} disabled={!overrideParts[part] || !!busy} onClick={() => confirm("clear", () => setOverrideParts((p) => ({ ...p, [part]: "" })))}>{armed === "clear" ? "确认清除" : "清除"}</button>
+            <button className="btn" disabled={!overrideDirty || !!busy} onClick={() => setOverrideParts(overrideSaved)}>还原</button>
+            <button className="btn primary" disabled={!overrideDirty || !!busy} onClick={saveContent}>
+              {busy === "override" ? "应用中…" : "保存并应用"}
+            </button>
+          </>}
         </div>
-        {!activeId ? (
+        {view === "raw" && !activeId ? (
           <div className="pane-empty muted">还没有配置</div>
         ) : (
           <div className="config-split">
@@ -465,6 +525,7 @@ export default function Profiles() {
                 className="code config-editor"
                 spellCheck={false}
                 wrap="off"
+                readOnly={readOnly}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={onEditorKeyDown}
@@ -473,7 +534,7 @@ export default function Profiles() {
             </div>
           </div>
         )}
-        {failed("content", "format")}
+        {failed("content", "format", "override", "importOverride")}
       </div>
 
       <div className="group-title t-teal">资源</div>

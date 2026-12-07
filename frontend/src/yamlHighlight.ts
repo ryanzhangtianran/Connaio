@@ -177,7 +177,10 @@ export function highlightYaml(text: string, query: string): string {
     const line = rawLines[i].endsWith("\r") ? rawLines[i].slice(0, -1) : rawLines[i];
     if (line && line[0] !== " " && line[0] !== "\t" && line[0] !== "#" && line[0] !== "-") {
       const m = /^([A-Za-z0-9_-]+)\s*:/.exec(line);
-      if (m) inRules = m[1].toLowerCase() === "rules";
+      if (m) {
+        const k = m[1].toLowerCase();
+        inRules = k === "rules" || k === "prepend-rules" || k === "append-rules";
+      }
     }
     out[i] = highlightLine(line, inRules, q);
   }

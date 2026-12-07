@@ -236,6 +236,16 @@ func (s *ProfileService) ImportFile() error {
 // Content is a profile's YAML, for editing it by hand.
 func (s *ProfileService) Content(id string) (string, error) { return s.store.Content(id) }
 
+// BuiltContent returns the effective YAML for profile id with defaults, overrides and enhanced mode merged in.
+func (s *ProfileService) BuiltContent(id string) (string, error) {
+	enhanced := s.settings.Get().Enhanced && (headless || s.core.Daemon())
+	b, err := s.store.BuildFor(id, enhanced)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
 // SetContent saves a hand-edited profile; for the profile in use it is applied, and restored if the
 // core rejects it.
 func (s *ProfileService) SetContent(id, content string) error {

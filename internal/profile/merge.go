@@ -35,7 +35,12 @@ var controlKeys = []string{"external-controller", "external-controller-tls", "ex
 // Build returns the config for the core: app defaults, then the current profile, then the override.
 // enhanced is the GUI's enhanced-mode switch: TUN capture needs the root daemon.
 func (s *Store) Build(enhanced bool) ([]byte, error) {
-	cfg, err := s.merged(enhanced)
+	return s.BuildFor("", enhanced)
+}
+
+// BuildFor returns the merged config for profile id (or the current profile when id is empty).
+func (s *Store) BuildFor(id string, enhanced bool) ([]byte, error) {
+	cfg, err := s.mergedFor(id, enhanced)
 	if err != nil {
 		return nil, err
 	}
@@ -109,14 +114,25 @@ func tunnelDirect(cfg map[string]any) {
 
 // merged is the config as the user set it: defaults, profile and override, aligned with enhanced mode.
 func (s *Store) merged(enhanced bool) (map[string]any, error) {
+	return s.mergedFor("", enhanced)
+}
+
+func (s *Store) mergedFor(id string, enhanced bool) (map[string]any, error) {
 	s.mu.Lock()
-	current := s.index.Current
-	remote := slices.ContainsFunc(s.index.Profiles, func(p Profile) bool { return p.ID == current && p.URL != "" })
+	target := id
+	if target == "" {
+		target = s.index.Current
+	}
+	idx := slices.IndexFunc(s.index.Profiles, func(p Profile) bool { return p.ID == target })
+	remote := idx >= 0 && s.index.Profiles[idx].URL != ""
 	s.mu.Unlock()
+	if id != "" && idx < 0 {
+		return nil, fmt.Errorf("profile %s not found", id)
+	}
 
 	profile := emptyProfile()
-	if current != "" {
-		b, err := os.ReadFile(s.path(current + ".yaml"))
+	if target != "" {
+		b, err := os.ReadFile(s.path(target + ".yaml"))
 		if err != nil {
 			return nil, err
 		}
