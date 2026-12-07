@@ -127,7 +127,7 @@ export default function App() {
     { key: "rules", title: "规则", page: <Rules status={status} /> },
     { key: "processes", title: "增强", page: <Processes status={status} mode={enhanced} rooted={rooted} /> },
     { key: "profiles", title: "配置", page: <div className="grouped profiles-page"><Profiles /></div> },
-    { key: "dns", title: "DNS", page: <div className="grouped"><Dns /></div> },
+    { key: "dns", title: "DNS", page: <div className="grouped dns-page"><Dns /></div> },
     { key: "dashboard", title: "连接", page: <Dashboard status={status} /> },
     { key: "logs", title: "日志", page: <Logs /> },
     { key: "general", title: "通用", page: <div className="grouped"><General /></div> },
@@ -143,8 +143,8 @@ export default function App() {
         ))}
       </nav>
       <main className="main">
-        <div className="topbar" onDoubleClick={(e) => platform === "linux" && (e.target === e.currentTarget || (e.target as Element).classList.contains("page-title")) && Window.ToggleMaximise()}>
-          <h1 className="page-title">{pages.find((p) => p.key === current)?.title}</h1>
+        <div className="topbar" onDoubleClick={(e) => platform === "linux" && (e.target === e.currentTarget || (e.target as Element).classList.contains("topbar-spacer")) && Window.ToggleMaximise()}>
+          <div className="topbar-spacer" />
           <EventsButton />
           <button
             className={`pill ${sysProxy ? "active" : ""}`}

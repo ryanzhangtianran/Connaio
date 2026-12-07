@@ -83,8 +83,10 @@ function SpeedCard({ dir, values }: { dir: "up" | "down"; values: number[] }) {
   return (
     <div className="card speed-card" style={{ gridArea: dir }}>
       <Head icon={dir} title={dir === "up" ? "上传" : "下载"}><span className="muted small">峰值 {speed(Math.max(0, ...values)).join(" ")}</span></Head>
-      <Num value={v} unit={u} />
-      <div className="muted small">累计 {sizeText(session[dir])}</div>
+      <div className="speed-vals">
+        <Num value={v} unit={u} />
+        <div className="muted small">累计 {sizeText(session[dir])}</div>
+      </div>
       <Sparkline values={values} color={color} />
     </div>
   );

@@ -30,7 +30,7 @@
   --bad: #ff453a;
   --control-h: 28px;
   --gap: 12px; /* between floating cards, and from them (and the sidebar) to the window edge */
-  --chrome: calc(52px + 14px + var(--gap)); /* topbar + .page's top padding + the sidebar's bottom margin: a full-height page ends level with the sidebar */
+  --chrome: calc(40px + 12px + var(--gap)); /* topbar + .page's top padding + the sidebar's bottom margin: a full-height page ends level with the sidebar */
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
   --rounded: ui-rounded, "SF Pro Rounded", -apple-system, "PingFang SC", system-ui, sans-serif; /* numbers */
   color-scheme: light;
@@ -84,8 +84,8 @@ button { font: inherit; color: inherit; }
 
 /* main */
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.topbar { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: var(--gap) 28px 0; /* the title and the pills in line with the cards' edges (.page's sides) */ --wails-draggable: drag; }
-.page-title { flex: 1; min-width: 0; margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: var(--gap) 28px 0; /* pills in line with the cards' edges (.page's sides) */ --wails-draggable: drag; }
+.topbar-spacer { flex: 1; min-width: 0; height: 100%; }
 .pill {
   display: flex; flex: none; align-items: center; gap: 6px; min-width: 96px; justify-content: center; padding: 3px 12px;
   border: 0; border-radius: 999px; background: var(--pill); font-size: 12px; font-weight: 500; white-space: nowrap;
@@ -106,7 +106,7 @@ button { font: inherit; color: inherit; }
 .event-text { margin-top: 3px; font-size: 13px; line-height: 1.45; word-break: break-word; }
 .topbar .events { position: relative; --wails-draggable: no-drag; }
 .pill .dot { width: 6px; height: 6px; }
-.page { flex: 1; overflow: auto; padding: 14px 28px var(--gap); } /* a wider margin beside the sidebar than between cards; at the foot the sidebar's, so a page scrolled to its end ends level with it */
+.page { flex: 1; overflow: auto; padding: 12px 28px var(--gap); } /* a wider margin beside the sidebar than between cards; at the foot the sidebar's, so a page scrolled to its end ends level with it */
 /* full-height pages end level with the sidebar; the margin takes back .page's bottom padding, which would scroll them */
 .activity, .dash, .rules-page, .profiles-page, .logs-card { height: calc(100vh - var(--chrome)); }
 .hint { margin-top: 10px; max-width: 640px; font-size: 12px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
@@ -478,6 +478,22 @@ tr.muted td.rule-actions { text-decoration: none; }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--track); border-top-color: var(--text-2); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .setting-row.list-row { flex-direction: column; align-items: stretch; gap: 8px; }
+.setting-row.fold-row { display: block; border-top: 1px solid var(--line); }
+.grouped .section-title + .setting-row.fold-row { border-top: 0; }
+.fold-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; cursor: pointer; }
+.fold-head::-webkit-details-marker { display: none; }
+.fold-meta { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 65%; }
+.fold-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; }
+.fold-meta::after {
+  content: ""; flex: none; width: 6px; height: 6px; margin-right: 2px;
+  border-right: 1.5px solid var(--text-2); border-bottom: 1.5px solid var(--text-2);
+  transform: rotate(-45deg); transition: transform .15s;
+}
+.fold-row[open] > .fold-head .fold-meta::after { transform: rotate(45deg); }
+.fold-body { margin-top: 10px; }
+.dns-page { display: flex; flex-direction: column; gap: clamp(8px, 1.4vh, 16px); }
+.dns-page .settings-card > .section-title { margin: 0 4px 6px; }
+.dns-page .setting-row { padding: 7px 16px; min-height: 36px; }
 .list-items { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .list-item { display: flex; align-items: center; gap: 16px; padding: 6px 6px 6px 12px; }
 .list-item + .list-item, .list-item + .list-add { border-top: 1px solid var(--line); }
@@ -685,6 +701,7 @@ tr.muted td.rule-actions { text-decoration: none; }
 .hero-stats .label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hero-stats .val { margin-top: 3px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .hero-stats .val small { font-weight: 500; color: var(--text-2); }
+.speed-vals { display: contents; }
 .speed-card .big { margin-top: 16px; }
 .speed-card .big + .muted { margin-top: 6px; }
 .activity .row-card { flex-direction: row; align-items: center; gap: 12px; padding: 0 16px; }
@@ -836,56 +853,95 @@ tr.muted td.rule-actions { text-decoration: none; }
 :is(input, select, textarea):focus-visible { outline-offset: 0; }
 
 /* responsive layout: adapt cleanly down to half-screen widths (720px, and 640px on 1280px screens)
-   without wrapping controls onto extra lines */
+   without wrapping controls onto extra lines, and keep the activity page one window tall */
 @media (max-width: 1360px) {
   .activity {
-    height: auto;
-    gap: 12px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: auto;
+    height: calc(100vh - var(--chrome));
+    gap: 10px;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: 82px 82px 52px 112px 154px minmax(0, 1fr);
     grid-template-areas:
-      "hero hero"
-      "up down"
-      "mode mode"
-      "sys tun"
-      "lan mem"
-      "health svc"
-      "list list"
-      "side side";
+      "hero hero hero hero hero hero hero hero up up up up"
+      "hero hero hero hero hero hero hero hero down down down down"
+      "mode mode mode mode mode mode sys sys sys tun tun tun"
+      "lan lan lan lan lan lan mem mem mem mem mem mem"
+      "health health health health health health svc svc svc svc svc svc"
+      "list list list list list list list list side side side side";
   }
-  .activity .hero { min-height: 210px; }
-  .activity .speed-card { min-height: 156px; }
-  .activity .row-card { min-height: 60px; }
-  .activity .small-card { min-height: 196px; }
-  .activity .list-card { height: 350px; }
-  .activity .groups-card .group-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 260px; }
+  .activity .hero { padding: 12px 14px; }
+  .activity .hero-ip { margin: auto 0 10px; padding-top: 4px; gap: 10px; }
+  .activity .ip-huge { font-size: 24px; }
+  .activity .hero-btn { width: 74px; height: 74px; margin: -8px 2% -8px auto; }
+  .activity .hero-glyph { width: 24px; height: 24px; margin: -12px 0 0 -12px; }
+  .activity .chips { margin-top: 6px; gap: 6px; }
+  .activity .hero-stats { gap: 22px; }
+  .activity .speed-card { padding: 8px 12px; }
+  .activity .speed-vals { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-top: 2px; }
+  .activity .speed-card .big { font-size: 20px; margin-top: 0; line-height: 1.1; }
+  .activity .speed-card .big + .muted { margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .activity .speed-card .spark { min-height: 20px; margin: 2px -12px -8px; }
+  .activity .row-card { padding: 0 12px; gap: 8px; }
+  .activity .mode-seg { margin-left: 4px; }
+  .activity .mode-seg button { height: 32px; gap: 4px; font-size: 12px; }
+  .activity .toggle-icon { width: 30px; height: 30px; border-radius: 9px; }
+  .activity .small-card { padding: 10px 14px; }
+  .activity .small-card .ip-big { margin-top: 2px; font-size: 20px; }
+  .activity .small-card .big { font-size: 24px; margin-top: 2px; }
+  .activity .inset-row { padding: 6px 8px; gap: 8px; border-radius: 10px; }
+  .activity .health-card .tool-row { min-height: 32px; padding: 4px 0; }
+  .activity .svc-grid { margin-top: 6px; gap: 6px; }
+  .activity .svc { padding: 0 8px; gap: 8px; border-radius: 10px; }
+  .activity .svc-logo { width: 28px; height: 28px; border-radius: 8px; }
+  .activity .list-card, .activity .groups-card { padding: 12px 14px; }
+  .activity .list-card .pane, .activity .groups-card .pane { margin: 10px -14px -12px; padding: 0 14px 12px; }
+  .activity .rank-pane { gap: 16px; }
+  .activity .rank-pane .hours { flex: 1; margin-top: 18px; }
+  .activity .rank-pane .rank { gap: 10px; }
+  .activity .groups-card .group-tiles { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 52px; }
+  .activity .gtile { padding: 0 10px 0 8px; gap: 8px; border-radius: 12px; }
+  .activity .gtile .mono { width: 30px; height: 30px; border-radius: 9px; font-size: 13px; }
+  .activity .gtile .mono.flag { font-size: 18px; }
+}
+
+@media (max-width: 959px) {
+  .activity {
+    gap: 8px;
+    grid-template-rows: 74px 74px 42px 46px 102px 146px minmax(0, 1fr) 92px;
+    grid-template-areas:
+      "hero hero hero hero hero hero hero hero up up up up"
+      "hero hero hero hero hero hero hero hero down down down down"
+      "mode mode mode mode mode mode mode mode mode mode mode mode"
+      "sys sys sys sys sys sys tun tun tun tun tun tun"
+      "lan lan lan lan lan lan mem mem mem mem mem mem"
+      "health health health health health health svc svc svc svc svc svc"
+      "list list list list list list list list list list list list"
+      "side side side side side side side side side side side side";
+  }
+  .activity .hero-btn { width: 64px; height: 64px; }
+  .activity .hero-glyph { width: 22px; height: 22px; margin: -11px 0 0 -11px; }
+  .activity .ip-huge { font-size: 22px; }
+  .activity .hero-stats { gap: 16px; }
+  .activity .speed-card .big { font-size: 18px; }
+  .activity .groups-card { padding: 8px 12px; }
+  .activity .groups-card .pane { margin: 6px -12px -8px; padding: 0 12px 6px; }
+  .activity .groups-card .group-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 46px; gap: 6px; }
 }
 
 @media (max-width: 1080px) {
-  :root { --chrome: calc(52px + 12px + var(--gap)); }
+  :root { --chrome: calc(40px + 10px + var(--gap)); }
   .sidebar { width: 120px; padding-left: 6px; padding-right: 6px; }
   .sidebar .item { gap: 8px; padding: 7px 8px; font-size: 13px; }
   .topbar { padding: var(--gap) 16px 0; gap: 6px; }
-  .page-title { font-size: 19px; }
   .pill { min-width: 0; padding: 3px 10px; }
-  .page { padding: 12px 16px var(--gap); }
+  .page { padding: 10px 16px var(--gap); }
 
   .card { padding: 14px; border-radius: 16px; }
   .spark { margin: 6px -14px -14px; }
   .pane { margin: 10px -14px -14px; padding: 0 14px 14px; }
-  .hero-btn { width: 88px; height: 88px; }
-  .hero-glyph { width: 28px; height: 28px; margin: -14px 0 0 -14px; }
-  .ip-huge { font-size: 26px; }
-  .hero-stats { gap: 28px; }
   .big { font-size: 26px; }
-  .speed-card .big { margin-top: 10px; }
-  .svc-grid { gap: 6px; }
-  .svc { gap: 8px; padding: 0 8px; }
-  .svc-logo { width: 30px; height: 30px; border-radius: 8px; }
   .health-card .head, .activity .head-actions { gap: 6px; }
   .list-card .tabs button { padding: 0 10px; }
   .list-card .seg button { padding-inline: 8px; }
-  .rank-pane { gap: 16px; }
   .traffic-sum .big { font-size: 22px; }
   .traffic-sum .legend { gap: 12px; }
   .chip { padding: 0 6px; }
@@ -917,6 +973,7 @@ tr.muted td.rule-actions { text-decoration: none; }
 
   .setting-row { gap: 12px; }
   .grouped .setting-row { padding: 10px 14px; }
+  .dns-page .setting-row { padding: 7px 14px; }
   .seg button { padding: 3px 11px; }
   .big-seg button { padding: 4px 0; }
   .swatches { gap: 6px; }
@@ -935,16 +992,12 @@ tr.muted td.rule-actions { text-decoration: none; }
 }
 
 @media (max-width: 700px) {
-  :root { --chrome: calc(52px + 10px + var(--gap)); }
+  :root { --chrome: calc(40px + 8px + var(--gap)); }
   .sidebar { width: 104px; }
   .topbar { padding: var(--gap) 12px 0; gap: 5px; }
-  .page { padding: 10px 12px var(--gap); }
+  .page { padding: 8px 12px var(--gap); }
   .pill { padding: 3px 8px; font-size: 11px; }
 
-  .activity .rank-pane { flex-direction: column; gap: 14px; }
-  .activity .rank-pane .hours { flex: none; height: 140px; margin-top: 20px; }
-  .activity .list-card { height: auto; }
-  .activity .rank-pane .rank { max-height: 220px; }
   .activity .list-card .head { gap: 4px; }
   .list-card .tabs button { padding: 0 8px; font-size: 11px; }
   .list-card .seg button { padding-inline: 6px; font-size: 11px; }
@@ -962,10 +1015,21 @@ tr.muted td.rule-actions { text-decoration: none; }
 @media (max-height: 820px) {
   .profiles-page { height: auto; min-height: calc(100vh - var(--chrome)); }
   .profiles-page .override-card { min-height: 220px; }
+  .dns-page { gap: 6px; }
+  .dns-page .settings-card > .section-title { margin: 0 4px 4px; }
+  .dns-page .setting-row { padding: 5px 14px; min-height: 31px; }
 }
 
 @media (min-width: 1361px) and (max-height: 820px) {
   .activity { height: auto; grid-template-rows: clamp(210px, calc(var(--rows) * 0.34), 400px) 64px clamp(190px, calc(var(--rows) * 0.29), 250px) minmax(280px, 1fr); }
+}
+
+@media (max-width: 1360px) and (min-width: 960px) and (max-height: 740px) {
+  .activity { height: auto; grid-template-rows: 82px 82px 52px 112px 154px 260px; }
+}
+
+@media (max-width: 959px) and (max-height: 780px) {
+  .activity { height: auto; grid-template-rows: 74px 74px 42px 46px 102px 146px 230px 92px; }
 }
 
 /* the system asks for less motion: transitions and animations finish at once (the status card's

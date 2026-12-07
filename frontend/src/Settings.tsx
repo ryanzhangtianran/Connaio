@@ -244,9 +244,25 @@ function updateLabel(p: UpdateProgress | null) {
 // input to add one; every change is saved right away.
 // fix, when given, completes an entry before it is added (e.g. a bare IP into a CIDR), or refuses it
 // with null, and invalid says why.
-export function ListSetting({ path, ...rest }: { title: string; desc?: string; path: string; placeholder: string; fix?: (v: string) => string | null; invalid?: string }) {
+// collapsible folds the list into a single summary row until clicked, keeping pages like DNS one screen tall.
+export function ListSetting({ path, collapsible, ...rest }: { title: string; desc?: string; path: string; placeholder: string; fix?: (v: string) => string | null; invalid?: string; collapsible?: boolean }) {
   const [list, setList] = useSetting<string[]>(path, []);
-  return <ListEditor items={list ?? []} save={setList} {...rest} />;
+  const items = list ?? [];
+  if (collapsible) {
+    const summary = items.length ? `${items[0]}${items.length > 1 ? ` 等 ${items.length} 项` : ""}` : "未设置";
+    return (
+      <details className="setting-row fold-row">
+        <summary className="fold-head">
+          <span className="setting-title">{rest.title}</span>
+          <span className="fold-meta muted small"><span className="fold-summary">{summary}</span></span>
+        </summary>
+        <div className="fold-body">
+          <ListEditor title="" items={items} save={setList} placeholder={rest.placeholder} fix={rest.fix} invalid={rest.invalid} />
+        </div>
+      </details>
+    );
+  }
+  return <ListEditor items={items} save={setList} {...rest} />;
 }
 
 // ListEditor is a list setting's row: its items, each removable, and a box to add one; save keeps
@@ -285,19 +301,28 @@ function PolicySetting() {
     if (!d || !sv.length) return;
     setPolicy({ ...(policy ?? {}), [d]: sv.length === 1 ? sv[0] : sv }).then(() => { setDomain(""); setServers(""); });
   };
+  const summary = entries.length ? `${entries[0][0]}${entries.length > 1 ? ` 等 ${entries.length} 项` : ""}` : "未设置";
   return (
-    <Row list title="分域名服务器" desc="指定域名由指定服务器解析">
-      {entries.map(([d, v]) => (
-        <ListItem key={d} onRemove={() => setPolicy(Object.fromEntries(entries.filter(([k]) => k !== d)))}>
-          <span className="list-value">{d}</span><span className="list-value muted">{list(v).join(", ")}</span>
-        </ListItem>
-      ))}
-      <div className="list-add">
-        <input className="code-input" placeholder="geosite:cn" value={domain} onChange={(e) => setDomain(e.target.value)} style={{ flex: "0 1 40%" }} />
-        <input className="code-input" placeholder="服务器，多个用逗号分隔" value={servers} onChange={(e) => setServers(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-        <button className="btn" disabled={!domain.trim() || !servers.trim()} onClick={add}>添加</button>
+    <details className="setting-row fold-row">
+      <summary className="fold-head">
+        <span className="setting-title">分域名服务器</span>
+        <span className="fold-meta muted small"><span className="fold-summary">{summary}</span></span>
+      </summary>
+      <div className="fold-body">
+        <div className="list-items">
+          {entries.map(([d, v]) => (
+            <ListItem key={d} onRemove={() => setPolicy(Object.fromEntries(entries.filter(([k]) => k !== d)))}>
+              <span className="list-value">{d}</span><span className="list-value muted">{list(v).join(", ")}</span>
+            </ListItem>
+          ))}
+          <div className="list-add">
+            <input className="code-input" placeholder="geosite:cn" value={domain} onChange={(e) => setDomain(e.target.value)} style={{ flex: "0 1 40%" }} />
+            <input className="code-input" placeholder="服务器，多个用逗号分隔" value={servers} onChange={(e) => setServers(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+            <button className="btn" disabled={!domain.trim() || !servers.trim()} onClick={add}>添加</button>
+          </div>
+        </div>
       </div>
-    </Row>
+    </details>
   );
 }
 
@@ -336,12 +361,12 @@ function LeakTest() {
     ToolService.DNSLeakTest().then(setResult).catch((e) => setError(errText(e, "检测失败，详情见事件"))).finally(() => setBusy(false));
   };
   const leaked = new Set((result?.leaked ?? []).map((s) => s.ip));
-  const desc = busy ? "约需 20 秒" : error ? error : !result ? "检查走代理的域名由哪些 DNS 服务器解析；需「规则判定」模式"
+  const desc = busy ? "约需 20 秒" : error ? error : !result ? undefined
     : leaked.size ? `可能泄漏：本地网络的 ${leaked.size} 台 DNS 服务器解析了走代理的域名` : "无泄漏：走代理的域名仅由代理侧 DNS 解析";
   return (
     <>
       <Row title="DNS 泄漏检测" desc={desc}>
-        <button className="btn" disabled={busy} onClick={run}>{busy ? "检测中…" : "开始检测"}</button>
+        <button className="btn ctl" disabled={busy} onClick={run}>{busy ? "检测中…" : "开始检测"}</button>
       </Row>
       {result && <>
         <Row title="代理一侧" desc={`测试域名经 ${result.policy || "代理"}，出口 ${result.exit.ip}（${result.exit.country}）`}>
@@ -375,21 +400,21 @@ export function Dns() {
         <Row title="模式">
           <Seg options={[["fake-ip", "FAKE-IP"], ["redir-host", "REDIR-HOST"]]} value={mode} onChange={setMode} />
         </Row>
-        <Row title="IP 版本" desc="仅 IPv4 时不接管 IPv6，需在系统中关闭 IPv6">
+        <Row title="IP 版本">
           <Seg options={[[true, "双栈"], [false, "仅 IPv4"]]} value={dual} onChange={setDual} />
         </Row>
         <Row title="解析 IPv6"><Switch on={ipv6} onChange={setIPv6} /></Row>
         <Row title="DoH 优先使用 HTTP/3"><Switch on={h3} onChange={setH3} /></Row>
-        <Row title="DNS 查询遵循规则" desc="解析也按规则走代理，减少泄漏"><Switch on={respect} onChange={setRespect} /></Row>
+        <Row title="DNS 查询遵循规则"><Switch on={respect} onChange={setRespect} /></Row>
       </div>
 
       <div className="card settings-card">
         <div className="section-title">上游服务器</div>
-        <ListSetting title="主服务器" path="dns.nameserver" placeholder="如 https://doh.pub/dns-query 或 223.5.5.5" />
-        <ListSetting title="引导服务器" desc="解析 DoH 域名，须填 IP" path="dns.default-nameserver" placeholder="如 223.5.5.5" />
-        <ListSetting title="代理节点域名" desc="仅解析代理服务器的域名" path="dns.proxy-server-nameserver" placeholder="如 https://doh.pub/dns-query" />
-        <ListSetting title="直连域名" desc="解析直连的域名" path="dns.direct-nameserver" placeholder="如 system" />
-        <ListSetting title="备用服务器" desc="主服务器结果可能被污染时使用" path="dns.fallback" placeholder="如 https://1.1.1.1/dns-query" />
+        <ListSetting collapsible title="主服务器" path="dns.nameserver" placeholder="如 https://doh.pub/dns-query 或 223.5.5.5" />
+        <ListSetting collapsible title="引导服务器" path="dns.default-nameserver" placeholder="如 223.5.5.5" />
+        <ListSetting collapsible title="代理节点域名" path="dns.proxy-server-nameserver" placeholder="如 https://doh.pub/dns-query" />
+        <ListSetting collapsible title="直连域名" path="dns.direct-nameserver" placeholder="如 system" />
+        <ListSetting collapsible title="备用服务器" path="dns.fallback" placeholder="如 https://1.1.1.1/dns-query" />
         <PolicySetting />
       </div>
 
@@ -398,15 +423,15 @@ export function Dns() {
         <Row title="地址段">
           <div className="inline">
             <input value={rangeText} onChange={(e) => setRangeText(e.target.value)} style={{ width: 160 }} />
-            <button className="btn" disabled={rangeText === range || !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(rangeText.trim())} onClick={() => setRange(rangeText.trim())}>保存</button>
+            <button className="btn ctl" disabled={rangeText === range || !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(rangeText.trim())} onClick={() => setRange(rangeText.trim())}>保存</button>
           </div>
         </Row>
-        <ListSetting title="不分配虚拟 IP 的域名" desc="需真实 IP 的域名，如局域网与游戏主机" path="dns.fake-ip-filter" placeholder="如 +.lan、time.*.com" />
+        <ListSetting collapsible title="不分配虚拟 IP 的域名" path="dns.fake-ip-filter" placeholder="如 +.lan、time.*.com" />
       </div>
 
       <div className="card settings-card">
         <div className="section-title">系统</div>
-        <Row title="跟随系统分域名 DNS" desc="VPN 等设置的分域名 DNS 保持生效"><Switch on={split} onChange={setSplit} /></Row>
+        <Row title="跟随系统分域名 DNS"><Switch on={split} onChange={setSplit} /></Row>
         <Row title="使用系统 HOSTS"><Switch on={hosts} onChange={setHosts} /></Row>
       </div>
 
