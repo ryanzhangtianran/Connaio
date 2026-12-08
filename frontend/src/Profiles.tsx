@@ -7,7 +7,7 @@ import { ago, errText, plain, sizeText, words } from "./format";
 import { on, useConfirm } from "./hooks";
 import Dialog from "./Dialog";
 import { Icon } from "./icons";
-import { highlightYaml, parseOutline } from "./yamlHighlight";
+import { combineOverrideParts, findOverriddenLines, highlightYaml, parseOutline, toLineRanges } from "./yamlHighlight";
 
 const host = (url: string) => { try { return new URL(url).host; } catch { return url; } };
 const LINE_H = 20; // must match .config-editor line-height in style.css
@@ -30,6 +30,10 @@ export default function Profiles() {
   const [name, setName] = useState("");
   const [link, setLink] = useState("");
   const [built, setBuilt] = useState<{ id: string; text: string }>({ id: "", text: "" });
+  const [baseContent, setBaseContent] = useState<{ id: string; text: string }>({ id: "", text: "" });
+  const [overrideSaved, setOverrideSaved] = useState("");
+  const [viewMode, setViewMode] = useState<"merged" | "override">("merged");
+  const [ovJumpIdx, setOvJumpIdx] = useState(-1);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [rev, setRev] = useState(0); // bumped when settings/overrides change so the merged config refreshes
   const [loadingContent, setLoadingContent] = useState(false);
@@ -44,8 +48,8 @@ export default function Profiles() {
   const [resources, setResources] = useState<Resource[]>([]); // the config's proxy and rule sets
   const [updating, setUpdating] = useState(""); // the resource being fetched again
   const [showRes, setShowRes] = useState(false); // 资源 folded to its summary, so the page stays one window tall
+  const scrollRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
-  const hlRef = useRef<HTMLPreElement>(null);
 
   const loadResources = () => CoreService.Resources().then((r) => setResources(r ?? []), () => setResources([]));
   const load = useCallback(() => ProfileService.Profiles().then(setData), []);
@@ -71,42 +75,77 @@ export default function Profiles() {
   const activeId = (selected?.id ?? "") || data.current || list[0]?.id || "";
   const activeProfile = list.find((p) => p.id === activeId);
   const activeUpdated = activeProfile?.updatedAt ?? 0;
+  const isActive = !!activeId && activeId === data.current;
+  const showingOverride = isActive && viewMode === "override";
+  const draftKey = showingOverride ? "__override__" : activeId;
 
   useEffect(() => {
     let cancelled = false;
     setLoadingContent(true);
-    ProfileService.BuiltContent(activeId)
-      .then((raw) => {
+    const reqs: Promise<unknown>[] = [ProfileService.BuiltContent(activeId)];
+    if (isActive) {
+      reqs.push(
+        ProfileService.OverrideParts().catch(() => ({ clash: "", connaio: "" })),
+        ProfileService.Content(activeId).catch(() => ""),
+      );
+    }
+    Promise.all(reqs)
+      .then((res) => {
         if (cancelled) return;
-        const text = normalizeLF(raw);
+        const text = normalizeLF(res[0] as string);
         setBuilt({ id: activeId, text });
         setDrafts((d) => (d[activeId] === text ? (({ [activeId]: _, ...rest }) => rest)(d) : d));
+        if (isActive) {
+          const parts = res[1] as { clash?: string; connaio?: string };
+          const ov = normalizeLF(combineOverrideParts(parts?.clash ?? "", parts?.connaio ?? ""));
+          setOverrideSaved(ov);
+          setDrafts((d) => (d.__override__ === ov ? (({ __override__: _, ...rest }) => rest)(d) : d));
+          setBaseContent({ id: activeId, text: normalizeLF((res[2] as string) ?? "") });
+        }
         setError((err) => (err.key === "content" ? { key: "", text: "" } : err));
       })
       .catch((e) => { if (!cancelled) setError({ key: "content", text: errText(e, "读取配置失败") }); })
       .finally(() => { if (!cancelled) setLoadingContent(false); });
     return () => { cancelled = true; };
-  }, [activeId, activeUpdated, rev]);
+  }, [activeId, activeUpdated, isActive, rev]);
 
-  const savedText = built.id === activeId ? built.text : "";
-  const text = activeId in drafts ? drafts[activeId] : savedText;
-  const dirty = activeId in drafts && drafts[activeId] !== savedText;
+  const savedText = showingOverride ? overrideSaved : (built.id === activeId ? built.text : "");
+  const text = draftKey in drafts ? drafts[draftKey] : savedText;
+  const dirty = draftKey in drafts && drafts[draftKey] !== savedText;
 
   const setText = (next: string) => {
     setDrafts((d) => {
       if (next === savedText) {
-        if (!(activeId in d)) return d;
+        if (!(draftKey in d)) return d;
         const n = { ...d };
-        delete n[activeId];
+        delete n[draftKey];
         return n;
       }
-      return { ...d, [activeId]: next };
+      return { ...d, [draftKey]: next };
     });
   };
 
   const deferredText = useDeferredValue(text);
   const deferredSearch = useDeferredValue(search);
   const toc = useMemo(() => parseOutline(deferredText), [deferredText]);
+  const baseText = baseContent.id === activeId ? baseContent.text : "";
+  const overriddenLines = useMemo(
+    () => (showingOverride || !isActive || !overrideSaved.trim() ? new Set<number>() : findOverriddenLines(deferredText, overrideSaved, baseText)),
+    [showingOverride, isActive, deferredText, overrideSaved, baseText],
+  );
+  const overriddenRanges = useMemo(() => toLineRanges(overriddenLines), [overriddenLines]);
+  const overriddenSectionIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (overriddenLines.size === 0 || toc.length === 0) return ids;
+    for (let i = 0; i < toc.length; i++) {
+      const start = toc[i].line;
+      const end = i + 1 < toc.length ? toc[i + 1].line : Number.MAX_SAFE_INTEGER;
+      for (const ln of overriddenLines) {
+        if (ln >= start && ln < end) { ids.add(toc[i].id); break; }
+      }
+    }
+    return ids;
+  }, [toc, overriddenLines]);
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q || !text) return [] as number[];
@@ -124,12 +163,12 @@ export default function Profiles() {
   const activeMatchOffset = matchIdx >= 0 && matchIdx < matches.length ? matches[matchIdx] : -1;
   const highlighted = useMemo(() => highlightYaml(deferredText, deferredSearch, activeMatchOffset), [deferredText, deferredSearch, activeMatchOffset]);
 
-  useEffect(() => { setMatchIdx(-1); }, [search, activeId]);
+  useEffect(() => { setMatchIdx(-1); }, [search, draftKey]);
+  useEffect(() => { setOvJumpIdx(-1); }, [activeId, overriddenRanges.length]);
   useEffect(() => {
-    if (editorRef.current) { editorRef.current.scrollTop = 0; editorRef.current.scrollLeft = 0; }
-    if (hlRef.current) { hlRef.current.scrollTop = 0; hlRef.current.scrollLeft = 0; }
+    if (scrollRef.current) { scrollRef.current.scrollTop = 0; scrollRef.current.scrollLeft = 0; }
     setActiveLine(0);
-  }, [activeId]);
+  }, [draftKey]);
 
   const activeSectionId = useMemo(() => {
     let cur = toc[0]?.id ?? "";
@@ -140,29 +179,33 @@ export default function Profiles() {
     return cur;
   }, [toc, activeLine]);
 
-  const syncScroll = (ta: HTMLTextAreaElement) => {
-    const hl = hlRef.current;
-    if (hl) { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; }
+  const onCodeScroll = (sc: HTMLDivElement) => {
     if (!showToc) return;
-    const nextLine = Math.floor((ta.scrollTop + 14) / LINE_H);
+    const nextLine = Math.floor((sc.scrollTop + 14) / LINE_H);
     setActiveLine((prev) => (prev === nextLine ? prev : nextLine));
   };
 
   const jumpTo = (line: number, offset: number, endOffset: number, focus = true) => {
+    const sc = scrollRef.current;
     const ta = editorRef.current;
-    if (!ta) return;
-    if (focus) {
-      ta.focus();
+    if (!sc) return;
+    if (focus && ta) {
+      ta.focus({ preventScroll: true });
       ta.setSelectionRange(offset, endOffset);
     }
     const top = Math.max(0, line * LINE_H - 8);
-    ta.scrollTop = top;
-    if (hlRef.current) { hlRef.current.scrollTop = top; hlRef.current.scrollLeft = ta.scrollLeft; }
+    sc.scrollTop = top;
     requestAnimationFrame(() => {
-      ta.scrollTop = top;
-      if (hlRef.current) { hlRef.current.scrollTop = top; hlRef.current.scrollLeft = ta.scrollLeft; }
+      if (scrollRef.current) scrollRef.current.scrollTop = top;
     });
     setActiveLine(line);
+  };
+
+  const jumpNextOverride = () => {
+    if (!overriddenRanges.length) return;
+    const next = (ovJumpIdx + 1) % overriddenRanges.length;
+    setOvJumpIdx(next);
+    jumpTo(overriddenRanges[next].start, 0, 0, false);
   };
 
   const jumpMatch = (delta: number) => {
@@ -191,13 +234,17 @@ export default function Profiles() {
   const add = () => !busy && link && run("add", () => ProfileService.Add(name, link).then(() => { setName(""); setLink(""); setAdding(false); }));
   const saveContent = () => {
     if (!dirty || busy) return;
-    const id = activeId, next = text;
-    run("content", () => ProfileService.SetBuiltContent(id, next).then(() => {
-      setBuilt({ id, text: next });
+    const key = draftKey, id = activeId, next = text, isOv = showingOverride;
+    const req = isOv
+      ? ProfileService.SetOverrideParts({ clash: next, connaio: "" })
+      : ProfileService.SetBuiltContent(id, next);
+    run("content", () => req.then(() => {
+      if (isOv) setOverrideSaved(next);
+      else setBuilt({ id, text: next });
       setDrafts((d) => {
-        if (d[id] !== next) return d;
+        if (d[key] !== next) return d;
         const n = { ...d };
-        delete n[id];
+        delete n[key];
         return n;
       });
       setRev((n) => n + 1);
@@ -278,6 +325,19 @@ export default function Profiles() {
       <section className="card bento-card config-card">
         <div className="bento-head config-head">
           <span className="card-title t-indigo"><Icon name="edit" className="card-icon" />配置文件</span>
+          {isActive && (
+            <div className="seg config-seg" role="tablist" aria-label="配置视图">
+              <button type="button" role="tab" aria-selected={!showingOverride} className={!showingOverride ? "on" : ""} onClick={() => setViewMode("merged")}>完整配置</button>
+              <button type="button" role="tab" aria-selected={showingOverride} className={showingOverride ? "on" : ""} onClick={() => setViewMode("override")}>
+                本机覆写{overrideSaved.trim() !== "" && <i className="ov-dot" aria-hidden="true" />}
+              </button>
+            </div>
+          )}
+          {!showingOverride && overriddenLines.size > 0 && (
+            <button type="button" className="btn small-btn config-ov-pill" title="定位到下一处本机覆写" onClick={jumpNextOverride}>
+              <i className="ov-dot" aria-hidden="true" />覆写 {overriddenLines.size} 行
+            </button>
+          )}
           <button className={`btn small-btn ${showToc ? "on" : ""}`} onClick={() => setShowToc((v) => !v)}>目录</button>
           <input data-search className="dash-search config-search" placeholder="搜索内容" value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -290,7 +350,7 @@ export default function Profiles() {
           <span className="grow" />
           <div className="actions">
             <button className="btn small-btn" disabled={!text || !!busy} onClick={() => run("format", () => ProfileService.Format(text).then((f) => setText(normalizeLF(f))))}>格式化</button>
-            <button className="btn small-btn" disabled={!dirty || !!busy} onClick={() => setDrafts((d) => { const n = { ...d }; delete n[activeId]; return n; })}>还原</button>
+            <button className="btn small-btn" disabled={!dirty || !!busy} onClick={() => setDrafts((d) => { const n = { ...d }; delete n[draftKey]; return n; })}>还原</button>
             <button className="btn small-btn primary" disabled={!dirty || !!busy} onClick={saveContent}>
               {busy === "content" ? "应用中…" : "保存并应用"}
             </button>
@@ -300,10 +360,11 @@ export default function Profiles() {
           {showToc && (
             <aside className="config-toc" aria-label="配置目录">
               {toc.length === 0 ? (
-                <div className="muted small toc-empty">{loadingContent ? "加载中…" : "无目录项"}</div>
+                <div className="muted small toc-empty">{loadingContent ? "加载中…" : showingOverride ? "当前无本机覆写" : "无目录项"}</div>
               ) : toc.map((s) => {
                 const open = !!expanded[s.id];
                 const active = s.id === activeSectionId;
+                const hasOv = !showingOverride && overriddenSectionIds.has(s.id);
                 return (
                   <div key={s.id} className="toc-group">
                     <div className={`toc-item ${active ? "active" : ""}`}>
@@ -311,10 +372,13 @@ export default function Profiles() {
                         <button type="button" className={`toc-caret ${open ? "open" : ""}`} aria-label={open ? "收起" : "展开"}
                           onClick={() => setExpanded((e) => ({ ...e, [s.id]: !e[s.id] }))} />
                       ) : <span className="toc-spacer" />}
-                      <button type="button" className="toc-btn" title={`${s.label}（第 ${s.line + 1} 行）`}
+                      <button type="button" className="toc-btn" title={`${s.label}（第 ${s.line + 1} 行${hasOv ? " · 含本机覆写" : ""}）`}
                         onClick={() => jumpTo(s.line, s.offset, s.endOffset)}>
                         <span className="toc-label">{s.label}</span>
-                        {s.count !== undefined && <span className="toc-count">{s.count}</span>}
+                        <span className="toc-meta">
+                          {hasOv && <i className="ov-dot" title="包含本机覆写" />}
+                          {s.count !== undefined && <span className="toc-count">{s.count}</span>}
+                        </span>
                       </button>
                     </div>
                     {open && s.children.length > 0 && (
@@ -332,19 +396,31 @@ export default function Profiles() {
               })}
             </aside>
           )}
-          <div className="config-code-wrap">
-            <pre ref={hlRef} className="config-hl" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlighted }} />
-            <textarea
-              ref={editorRef}
-              className="code config-editor"
-              spellCheck={false}
-              wrap="off"
-              readOnly={busy === "content"}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={onEditorKeyDown}
-              onScroll={(e) => syncScroll(e.currentTarget)}
-            />
+          <div ref={scrollRef} className="config-scroll" onScroll={(e) => onCodeScroll(e.currentTarget)}>
+            <div className="config-stage">
+              {!showingOverride && overriddenRanges.length > 0 && (
+                <div className="config-marks" aria-hidden="true">
+                  {overriddenRanges.map((r) => (
+                    <div key={r.start} className="config-mark" style={{ top: 10 + r.start * LINE_H, height: r.count * LINE_H }} />
+                  ))}
+                </div>
+              )}
+              <pre className="config-hl" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlighted }} />
+              <textarea
+                ref={editorRef}
+                className="config-editor"
+                placeholder={showingOverride ? "# 当前没有本机覆写（可直接在此编写或返回完整配置编辑）" : undefined}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoComplete="off"
+                autoCorrect="off"
+                wrap="off"
+                readOnly={busy === "content"}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={onEditorKeyDown}
+              />
+            </div>
           </div>
         </div>
         {failed("content", "format")}

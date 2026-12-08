@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { highlightYaml, parseOutline } from "../src/yamlHighlight.ts";
+import { combineOverrideParts, findOverriddenLines, highlightYaml, parseOutline, toLineRanges } from "../src/yamlHighlight.ts";
 
 const stripTags = (html: string) =>
   html
@@ -62,4 +62,116 @@ test("parseOutline ignores hyphenated name keys, non-list hyphens, and keeps sta
   const toc2 = parseOutline("# comment\n# another\n" + yaml1);
   const proxies2 = toc2.find((s) => s.label === "proxies")!;
   assert.equal(proxies2.id, proxies1.id);
+});
+
+test("combineOverrideParts merges shared top-level keys without duplication", () => {
+  const clash = "ipv6: false\nprepend-proxies:\n  - name: HK\n    type: ss\n";
+  const connaio = "capture:\n  mode: process-tun\nprepend-proxies:\n  - name: Tailscale\n    type: tailscale\n";
+  const merged = combineOverrideParts(clash, connaio);
+  assert.equal((merged.match(/^prepend-proxies:/gm) ?? []).length, 1);
+  assert.ok(merged.indexOf("Tailscale") < merged.indexOf("HK"));
+  assert.ok(merged.includes("ipv6: false"));
+  assert.ok(merged.includes("capture:"));
+  assert.equal(combineOverrideParts("", ""), "");
+});
+
+test("findOverriddenLines marks only overridden sections, partial VPN fields, patches, and prepended rules", () => {
+  const base = [
+    "dns:",
+    "  enable: true",
+    "  prefer-h3: false",
+    "proxies:",
+    "  - name: GIA",
+    "    type: vless",
+    "    udp: true",
+    "  - name: Tailscale",
+    "    type: tailscale",
+    "    accept-routes: true",
+    "    ip-version: ipv4",
+    "    udp: true",
+    "  - name: Ruijie",
+    "    type: ruijie",
+    "    server: 1.2.3.4",
+    "    port: 8445",
+    "rules:",
+    "  - MATCH,DIRECT",
+  ].join("\n");
+
+  const built = [
+    "capture:",
+    "  mode: process-tun",
+    "  processes:",
+    "    - ghostty",
+    "dns:",
+    "  enable: true",
+    "  prefer-h3: true",
+    "proxies:",
+    "  - accept-routes: true",
+    "    hostname: Macmini",
+    "    ip-version: ipv4",
+    "    name: Tailscale",
+    "    type: tailscale",
+    "    udp: true",
+    "  - name: Ruijie",
+    "    password: secret",
+    "    port: 8445",
+    "    server: 1.2.3.4",
+    "    type: ruijie",
+    "    username: alice",
+    "  - ip-version: ipv4",
+    "    name: GIA",
+    "    type: vless",
+    "    udp: true",
+    "rules:",
+    "  - DOMAIN,extra.example,DIRECT",
+    "  - MATCH,DIRECT",
+  ].join("\n");
+
+  const override = [
+    "capture:",
+    "  mode: process-tun",
+    "  processes:",
+    "    - ghostty",
+    "dns:",
+    "  prefer-h3: true",
+    "prepend-proxies:",
+    "  - name: Tailscale",
+    "    type: tailscale",
+    "    accept-routes: true",
+    "    hostname: Macmini",
+    "    ip-version: ipv4",
+    "    udp: true",
+    "  - name: Ruijie",
+    "    type: ruijie",
+    "    server: 1.2.3.4",
+    "    port: 8445",
+    "    username: alice",
+    "    password: secret",
+    "patch-proxies:",
+    "  GIA:",
+    "    ip-version: ipv4",
+    "prepend-rules:",
+    "  - DOMAIN,extra.example,DIRECT",
+  ].join("\n");
+
+  const lines = findOverriddenLines(built, override, base);
+  const builtArr = built.split("\n");
+  const marked = [...lines].sort((a, b) => a - b).map((i) => builtArr[i].trim());
+  assert.deepEqual(marked, [
+    "capture:",
+    "mode: process-tun",
+    "processes:",
+    "- ghostty",
+    "prefer-h3: true",
+    "hostname: Macmini",
+    "password: secret",
+    "username: alice",
+    "- ip-version: ipv4",
+    "- DOMAIN,extra.example,DIRECT",
+  ]);
+  assert.deepEqual(toLineRanges(new Set([0, 1, 2, 3, 6, 9])), [
+    { start: 0, count: 4 },
+    { start: 6, count: 1 },
+    { start: 9, count: 1 },
+  ]);
 });

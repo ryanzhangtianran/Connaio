@@ -626,7 +626,13 @@ tr.muted td.rule-actions { text-decoration: none; }
 .profiles-page .config-card { flex: 1; min-height: 160px; }
 .profiles-page .config-card > .bento-inset:last-child { margin-bottom: -14px; }
 .profiles-page .config-card > .plist-error { margin: 0 -18px -14px; }
-.config-head { justify-content: flex-start; }
+.config-head { justify-content: flex-start; gap: 6px; }
+.config-head .config-seg { height: 24px; padding: 2px; border-radius: 6px; align-items: center; }
+.config-head .config-seg button { height: 20px; padding: 0 9px; font-size: 11px; border-radius: 4px; display: inline-flex; align-items: center; gap: 5px; }
+.config-head .config-seg button.on .ov-dot { background: currentColor; opacity: 0.85; }
+.ov-dot { display: inline-block; width: 6px; height: 6px; border-radius: 999px; background: var(--warn); flex: none; }
+.config-ov-pill { gap: 5px; color: var(--t-amber); border-color: color-mix(in srgb, var(--warn) 36%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, var(--card)); }
+.config-ov-pill:hover { background: color-mix(in srgb, var(--warn) 16%, var(--card)); }
 .config-search { flex: 0 1 180px; min-width: 96px; height: 24px; font-size: 12px; }
 .config-hits { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .config-split { flex: 1; min-height: 0; display: flex; overflow: hidden; }
@@ -655,6 +661,7 @@ tr.muted td.rule-actions { text-decoration: none; }
   border: 0; background: none; padding: 4px 6px 4px 2px; text-align: left; font-size: 12px; cursor: pointer;
 }
 .toc-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toc-meta { flex: none; display: inline-flex; align-items: center; gap: 5px; }
 .toc-count { flex: none; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .toc-children { display: flex; flex-direction: column; gap: 1px; padding-left: 18px; margin: 1px 0 3px; }
 .toc-child {
@@ -663,19 +670,28 @@ tr.muted td.rule-actions { text-decoration: none; }
 }
 .toc-child:hover { background: var(--hover); color: var(--text); }
 .toc-child.active { background: var(--active); color: var(--accent); font-weight: 500; }
-.config-code-wrap { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.config-scroll { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.config-stage { position: relative; display: grid; min-width: 100%; min-height: 100%; width: max-content; }
+.config-marks { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.config-mark {
+  position: absolute; left: 0; right: 0;
+  background: color-mix(in srgb, var(--warn) 11%, transparent);
+  box-shadow: inset 2.5px 0 0 var(--warn);
+}
 .config-hl, .config-card textarea.config-editor {
-  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0;
-  padding: 10px 14px; font: 12px/20px var(--mono); letter-spacing: 0; white-space: pre; tab-size: 2;
-  box-sizing: border-box;
+  grid-area: 1 / 1; position: relative; width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0;
+  padding: 10px 14px;
+  font-family: var(--mono); font-size: 12px; font-weight: 400; line-height: 20px;
+  letter-spacing: 0; font-kerning: none; font-variant-ligatures: none;
+  white-space: pre; overflow-wrap: normal; word-break: normal; tab-size: 2;
+  box-sizing: border-box; overflow: hidden;
+  appearance: none; -webkit-appearance: none;
 }
-.config-hl {
-  overflow: hidden; pointer-events: none; color: var(--text); background: none;
-  padding-right: 40px; padding-bottom: 40px;
-}
+.config-hl { z-index: 1; pointer-events: none; color: var(--text); background: none; }
 .config-card textarea.config-editor {
-  background: transparent; color: transparent; caret-color: var(--text); resize: none; overflow: auto;
+  z-index: 2; background: transparent; color: transparent; caret-color: var(--text); resize: none;
 }
+.config-card textarea.config-editor::placeholder { color: var(--text-2); }
 .config-card textarea.config-editor::selection {
   background: color-mix(in srgb, var(--accent) 28%, transparent); color: transparent;
 }

@@ -417,3 +417,355 @@ export function parseOutline(text: string): TocSection[] {
     return { id: s.id, label: s.label, line: s.line, offset: s.offset, endOffset: s.endOffset, count: s.count, children: s.children };
   });
 }
+
+type RawTopBlock = { key: string; header: string; body: string[]; leadComments: string[] };
+
+function parseTopRawBlocks(text: string): RawTopBlock[] {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const blocks: RawTopBlock[] = [];
+  let pendingComments: string[] = [];
+  let cur: RawTopBlock | null = null;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!cur && (!trimmed || trimmed.startsWith("#"))) {
+      if (trimmed) pendingComments.push(line);
+      continue;
+    }
+    if (line && line[0] !== " " && line[0] !== "\t" && !trimmed.startsWith("#") && !trimmed.startsWith("-")) {
+      const m = topKeyHeaderRe.exec(line);
+      if (m) {
+        if (cur) blocks.push(cur);
+        cur = { key: unquote(m[1].trim()), header: line, body: [], leadComments: pendingComments };
+        pendingComments = [];
+        continue;
+      }
+    }
+    if (cur) cur.body.push(line);
+  }
+  if (cur) blocks.push(cur);
+  for (const b of blocks) {
+    while (b.body.length > 0 && !b.body[b.body.length - 1].trim()) b.body.pop();
+  }
+  return blocks;
+}
+
+// combineOverrideParts merges SplitOverride's clash and connaio YAML parts back into a single
+// override.yaml string without duplicating shared top-level keys (connaio items first, matching JoinOverride).
+export function combineOverrideParts(clash: string, connaio: string): string {
+  const c = clash.replace(/\r\n?/g, "\n").trim();
+  const x = connaio.replace(/\r\n?/g, "\n").trim();
+  if (!c) return x ? x + "\n" : "";
+  if (!x) return c + "\n";
+  const xBlocks = parseTopRawBlocks(x);
+  const cBlocks = parseTopRawBlocks(c);
+  const byKey = new Map<string, RawTopBlock>();
+  const order: string[] = [];
+  for (const b of xBlocks) {
+    byKey.set(b.key, { ...b, body: [...b.body], leadComments: [...b.leadComments] });
+    order.push(b.key);
+  }
+  for (const b of cBlocks) {
+    const prev = byKey.get(b.key);
+    if (!prev) {
+      byKey.set(b.key, { ...b, body: [...b.body], leadComments: [...b.leadComments] });
+      order.push(b.key);
+    } else if (b.body.length > 0) {
+      prev.body.push(...b.body);
+    }
+  }
+  const out: string[] = [];
+  for (const k of order) {
+    const b = byKey.get(k)!;
+    out.push(...b.leadComments, b.header, ...b.body);
+  }
+  return out.length ? out.join("\n") + "\n" : "";
+}
+
+type BlockSpan = { key: string; start: number; end: number; inlineVal: string };
+type SeqField = { start: number; end: number; normVal: string };
+type SeqItem = { start: number; end: number; normText: string; name: string; fields: Map<string, SeqField> };
+
+const normScalar = (s: string) => {
+  const [code] = splitComment(s);
+  const t = code.trim();
+  return unquote(t);
+};
+
+function trimEnd(lines: string[], start: number, end: number): number {
+  let e = end;
+  while (e > start + 1 && (!lines[e - 1].trim() || lines[e - 1].trimStart().startsWith("#"))) e--;
+  return e;
+}
+
+function parseTopSpans(lines: string[]): Map<string, BlockSpan> {
+  const raw: { key: string; start: number; inlineVal: string }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line || line[0] === " " || line[0] === "\t" || line.startsWith("#") || line.startsWith("-")) continue;
+    const m = /^((?:"[^"]+"|'[^']+'|[^:\s#][^:#]*?))\s*:(.*)$/.exec(line);
+    if (!m) continue;
+    raw.push({ key: unquote(m[1].trim()), start: i, inlineVal: m[2].trim() });
+  }
+  const map = new Map<string, BlockSpan>();
+  for (let i = 0; i < raw.length; i++) {
+    const end = trimEnd(lines, raw[i].start, i + 1 < raw.length ? raw[i + 1].start : lines.length);
+    map.set(raw[i].key, { ...raw[i], end });
+  }
+  return map;
+}
+
+function parseMapChildren(lines: string[], start: number, end: number): Map<string, BlockSpan> {
+  let childIndent = -1;
+  const raw: { key: string; start: number; inlineVal: string }[] = [];
+  const kvRe = /^(\s+)((?:"[^"]+"|'[^']+'|[^:\s#][^:#]*?))\s*:(.*)$/;
+  for (let i = start + 1; i < end; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const indent = line.length - line.trimStart().length;
+    if (childIndent < 0) {
+      if (trimmed.startsWith("-")) return new Map();
+      childIndent = indent;
+    }
+    if (indent < childIndent) break;
+    if (indent !== childIndent) continue;
+    const m = kvRe.exec(line);
+    if (!m) continue;
+    raw.push({ key: unquote(m[2].trim()), start: i, inlineVal: m[3].trim() });
+  }
+  const map = new Map<string, BlockSpan>();
+  for (let i = 0; i < raw.length; i++) {
+    const spanEnd = trimEnd(lines, raw[i].start, i + 1 < raw.length ? raw[i + 1].start : end);
+    map.set(raw[i].key, { ...raw[i], end: spanEnd });
+  }
+  return map;
+}
+
+function parseSeqItems(lines: string[], start: number, end: number): SeqItem[] {
+  let itemIndent = -1;
+  const starts: { line: number; rest: string }[] = [];
+  const itemRe = /^(\s*)-(?:\s+(.*)|\s*)$/;
+  for (let i = start + 1; i < end; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const m = itemRe.exec(line);
+    if (!m) continue;
+    const indent = m[1].length;
+    if (itemIndent < 0) itemIndent = indent;
+    if (indent !== itemIndent) continue;
+    starts.push({ line: i, rest: (m[2] ?? "").trim() });
+  }
+  const items: SeqItem[] = [];
+  const kvRe = /^((?:"[^"]+"|'[^']+'|[^:\s#][^:#]*?))\s*:(.*)$/;
+  for (let idx = 0; idx < starts.length; idx++) {
+    const s = starts[idx].line;
+    const e = trimEnd(lines, s, idx + 1 < starts.length ? starts[idx + 1].line : end);
+    const fields = new Map<string, SeqField>();
+    let name = "";
+    const rawFields: { key: string; start: number; inlineVal: string }[] = [];
+    const firstKv = kvRe.exec(starts[idx].rest);
+    if (firstKv && (firstKv[2] === "" || firstKv[2][0] === " " || firstKv[2][0] === "\t")) {
+      rawFields.push({ key: unquote(firstKv[1].trim()), start: s, inlineVal: firstKv[2].trim() });
+    }
+    let fieldIndent = -1;
+    for (let j = s + 1; j < e; j++) {
+      const line = lines[j];
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const ind = line.length - line.trimStart().length;
+      if (ind <= itemIndent) break;
+      if (fieldIndent < 0) fieldIndent = ind;
+      if (ind !== fieldIndent) continue;
+      const m = kvRe.exec(trimmed);
+      if (m && (m[2] === "" || m[2][0] === " " || m[2][0] === "\t")) {
+        rawFields.push({ key: unquote(m[1].trim()), start: j, inlineVal: m[2].trim() });
+      }
+    }
+    for (let f = 0; f < rawFields.length; f++) {
+      const fs = rawFields[f].start;
+      const fe = trimEnd(lines, fs, f + 1 < rawFields.length ? rawFields[f + 1].start : e);
+      const valLines = [rawFields[f].inlineVal, ...lines.slice(fs + 1, fe).map((l) => l.trim())].filter(Boolean);
+      const normVal = valLines.length === 1 ? normScalar(valLines[0]) : valLines.join("\n");
+      fields.set(rawFields[f].key, { start: fs, end: fe, normVal });
+      if (rawFields[f].key === "name") name = normScalar(rawFields[f].inlineVal);
+    }
+    items.push({ start: s, end: e, normText: normScalar(starts[idx].rest), name, fields });
+  }
+  return items;
+}
+
+function markLines(out: Set<number>, lines: string[], start: number, end: number) {
+  for (let i = start; i < end; i++) {
+    if (lines[i]?.trim()) out.add(i);
+  }
+}
+
+function markMapDiff(
+  out: Set<number>,
+  builtLines: string[],
+  ovLines: string[],
+  bt: BlockSpan,
+  ov: BlockSpan,
+  hasBaseParent: boolean,
+) {
+  const ovChildren = parseMapChildren(ovLines, ov.start, ov.end);
+  const btChildren = parseMapChildren(builtLines, bt.start, bt.end);
+  if (ovChildren.size === 0 || btChildren.size === 0) {
+    markLines(out, builtLines, bt.start, bt.end);
+    return;
+  }
+  let markedCount = 0;
+  for (const [ck, oc] of ovChildren) {
+    const bc = btChildren.get(ck);
+    if (!bc) continue;
+    markedCount++;
+    const ocGrand = parseMapChildren(ovLines, oc.start, oc.end);
+    const bcGrand = parseMapChildren(builtLines, bc.start, bc.end);
+    if (ocGrand.size > 0 && bcGrand.size > 0) {
+      markMapDiff(out, builtLines, ovLines, bc, oc, true);
+    } else {
+      markLines(out, builtLines, bc.start, bc.end);
+    }
+  }
+  if (!hasBaseParent || markedCount === btChildren.size) {
+    out.add(bt.start);
+  }
+}
+
+// findOverriddenLines returns 0-based line indices in builtText that originate from overrideText,
+// comparing against baseText so partially overridden items (e.g. a subscription VPN signed in locally)
+// highlight only the locally added/changed fields.
+export function findOverriddenLines(builtText: string, overrideText: string, baseText: string): Set<number> {
+  const out = new Set<number>();
+  if (!builtText.trim() || !overrideText.trim()) return out;
+  const builtLines = builtText.replace(/\r\n?/g, "\n").split("\n");
+  const ovLines = overrideText.replace(/\r\n?/g, "\n").split("\n");
+  const baseLines = baseText.replace(/\r\n?/g, "\n").split("\n");
+  const builtTop = parseTopSpans(builtLines);
+  const ovTop = parseTopSpans(ovLines);
+  const baseTop = parseTopSpans(baseLines);
+
+  const indexByName = (items: SeqItem[]) => {
+    const m = new Map<string, SeqItem>();
+    for (const it of items) if (it.name) m.set(it.name, it);
+    return m;
+  };
+
+  const markNamedSeq = (ovSpan: BlockSpan, targetKey: string) => {
+    const btSpan = builtTop.get(targetKey);
+    if (!btSpan) return;
+    const btItems = indexByName(parseSeqItems(builtLines, btSpan.start, btSpan.end));
+    const baseSpan = baseTop.get(targetKey);
+    const baseItems = baseSpan ? indexByName(parseSeqItems(baseLines, baseSpan.start, baseSpan.end)) : new Map<string, SeqItem>();
+    for (const oi of parseSeqItems(ovLines, ovSpan.start, ovSpan.end)) {
+      if (!oi.name) continue;
+      const bi = btItems.get(oi.name);
+      if (!bi) continue;
+      const baseItem = baseItems.get(oi.name);
+      if (!baseItem) {
+        markLines(out, builtLines, bi.start, bi.end);
+      } else {
+        for (const [fk, bf] of bi.fields) {
+          if (!oi.fields.has(fk)) continue;
+          const baseField = baseItem.fields.get(fk);
+          if (!baseField || baseField.normVal !== bf.normVal) {
+            markLines(out, builtLines, bf.start, bf.end);
+          }
+        }
+      }
+    }
+  };
+
+  for (const [k, ov] of ovTop) {
+    if (k === "prepend-proxies") {
+      markNamedSeq(ov, "proxies");
+    } else if (k === "prepend-proxy-groups") {
+      markNamedSeq(ov, "proxy-groups");
+    } else if (k === "patch-proxies") {
+      const btSpan = builtTop.get("proxies");
+      if (!btSpan) continue;
+      const btItems = indexByName(parseSeqItems(builtLines, btSpan.start, btSpan.end));
+      for (const [pname, pspan] of parseMapChildren(ovLines, ov.start, ov.end)) {
+        const bi = btItems.get(pname);
+        if (!bi) continue;
+        for (const [fk] of parseMapChildren(ovLines, pspan.start, pspan.end)) {
+          const bf = bi.fields.get(fk);
+          if (bf) markLines(out, builtLines, bf.start, bf.end);
+        }
+      }
+    } else if (k === "replace-proxy-groups") {
+      const btSpan = builtTop.get("proxy-groups");
+      if (!btSpan) continue;
+      const btItems = indexByName(parseSeqItems(builtLines, btSpan.start, btSpan.end));
+      const baseSpan = baseTop.get("proxy-groups");
+      const baseItems = baseSpan ? indexByName(parseSeqItems(baseLines, baseSpan.start, baseSpan.end)) : new Map<string, SeqItem>();
+      for (const [gname, gspan] of parseMapChildren(ovLines, ov.start, ov.end)) {
+        const bi = btItems.get(gname);
+        if (!bi) continue;
+        const baseItem = baseItems.get(gname);
+        if (!baseItem) {
+          markLines(out, builtLines, bi.start, bi.end);
+        } else {
+          const ovFields = parseMapChildren(ovLines, gspan.start, gspan.end);
+          for (const [fk, bf] of bi.fields) {
+            if (!ovFields.has(fk)) continue;
+            const baseField = baseItem.fields.get(fk);
+            if (!baseField || baseField.normVal !== bf.normVal) {
+              markLines(out, builtLines, bf.start, bf.end);
+            }
+          }
+        }
+      }
+    } else if (k === "group-members") {
+      const btSpan = builtTop.get("proxy-groups");
+      if (!btSpan) continue;
+      const btItems = indexByName(parseSeqItems(builtLines, btSpan.start, btSpan.end));
+      for (const [gname, gspan] of parseMapChildren(ovLines, ov.start, ov.end)) {
+        const bi = btItems.get(gname);
+        const pf = bi?.fields.get("proxies");
+        if (!pf) continue;
+        const want = new Set(parseSeqItems(ovLines, gspan.start, gspan.end).map((it) => it.normText));
+        for (const mi of parseSeqItems(builtLines, pf.start, pf.end)) {
+          if (want.has(mi.normText)) markLines(out, builtLines, mi.start, mi.end);
+        }
+      }
+    } else if (k === "prepend-rules") {
+      const btSpan = builtTop.get("rules");
+      if (!btSpan) continue;
+      const counts = new Map<string, number>();
+      for (const ri of parseSeqItems(ovLines, ov.start, ov.end)) {
+        counts.set(ri.normText, (counts.get(ri.normText) ?? 0) + 1);
+      }
+      for (const bi of parseSeqItems(builtLines, btSpan.start, btSpan.end)) {
+        const left = counts.get(bi.normText) ?? 0;
+        if (left > 0) {
+          markLines(out, builtLines, bi.start, bi.end);
+          counts.set(bi.normText, left - 1);
+        }
+      }
+    } else if (k === "remove-proxies" || k === "remove-rules" || k === "remove-proxy-groups") {
+      continue;
+    } else {
+      const bt = builtTop.get(k);
+      if (!bt) continue;
+      markMapDiff(out, builtLines, ovLines, bt, ov, baseTop.has(k));
+    }
+  }
+  return out;
+}
+
+export type LineRange = { start: number; count: number };
+
+export function toLineRanges(lines: Set<number>): LineRange[] {
+  if (lines.size === 0) return [];
+  const sorted = [...lines].sort((a, b) => a - b);
+  const ranges: LineRange[] = [];
+  let start = sorted[0], count = 1;
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] === start + count) count++;
+    else { ranges.push({ start, count }); start = sorted[i]; count = 1; }
+  }
+  ranges.push({ start, count });
+  return ranges;
+}
