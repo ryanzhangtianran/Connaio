@@ -139,7 +139,7 @@ func token(given, dir string) (string, error) {
 	if dir != "" {
 		dirs = []string{dir}
 	} else {
-		dirs = []string{"/var/lib/connaio-web"}
+		dirs = []string{"/var/lib/connaio-server", "/var/lib/connaio-web"}
 		if c, err := os.UserConfigDir(); err == nil {
 			dirs = append(dirs, filepath.Join(c, "Connaio"))
 		}

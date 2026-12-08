@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs Connaio's headless build on Linux (amd64, arm64), driven by its command line: the latest
 # release into /opt/connaio, run as the systemd service connaio on 127.0.0.1:9090 (without systemd, as
-# in a container, by /etc/init.d/connaio). Again, it updates it, keeping the data in /var/lib/connaio-web.
+# in a container, by /etc/init.d/connaio). Again, it updates it, keeping the data in /var/lib/connaio-server.
 #   curl -fsSL https://connaio-dl.ryanzhangtianran.top/install.sh | sudo sh
 # From the site: its latest names the version (v1.2.3), <tag>/ holds that version's tarballs.
 # Without sudo, it installs for this user alone: into ~/.local/share, run by systemctl --user (or in the
@@ -12,10 +12,10 @@
 set -eu
 site=https://connaio-dl.ryanzhangtianran.top
 if [ "$(id -u)" = 0 ]; then
-  root=1 dir=/opt/connaio data=/var/lib/connaio-web conf=/etc/default/connaio
+  root=1 dir=/opt/connaio data=/var/lib/connaio-server legacy_data=/var/lib/connaio-web conf=/etc/default/connaio
 else
   # conf's directory is where connaio's commands look for the token and the listen address
-  root= dir=$HOME/.local/share/connaio data=$HOME/.local/share/connaio-web conf=${XDG_CONFIG_HOME:-$HOME/.config}/Connaio/connaio.env
+  root= dir=$HOME/.local/share/connaio data=$HOME/.local/share/connaio-server legacy_data=$HOME/.local/share/connaio-web conf=${XDG_CONFIG_HOME:-$HOME/.config}/Connaio/connaio.env
 fi
 
 # colours on a terminal only: CI and pipes get plain text
@@ -332,6 +332,9 @@ elif [ -z "$root" ]; then
     i=0
     while [ -n "$(pids)" ] && [ $i -lt 25 ]; do sleep 0.2; i=$((i + 1)); done
   fi
+fi
+if [ -d "$legacy_data" ] && [ ! -e "$data" ]; then
+  mv "$legacy_data" "$data"
 fi
 mkdir -p "$dir" "$data"
 chmod 700 "$data"

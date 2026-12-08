@@ -47,6 +47,7 @@ func Run(fs.FS, []byte) error {
 		*dataDir = filepath.Join(configDir, "Connaio")
 	}
 
+	migrateLegacyDataDir(*dataDir)
 	sv, err := newServices(*dataDir)
 	if err != nil {
 		return err
@@ -89,4 +90,21 @@ func Run(fs.FS, []byte) error {
 	}
 	log.Printf("Connaio listening for the command line on %s, its access token in %s", *listen, filepath.Join(*dataDir, "web-token"))
 	return app.Run()
+}
+
+// migrateLegacyDataDir moves the old connaio-web directory to connaio-server on first start after
+// an in-place upgrade (connaio update), preserving profiles, settings and web-token.
+func migrateLegacyDataDir(dir string) {
+	if filepath.Base(dir) != "connaio-server" {
+		return
+	}
+	if _, err := os.Stat(dir); err == nil {
+		return
+	}
+	legacy := filepath.Join(filepath.Dir(dir), "connaio-web")
+	if fi, err := os.Stat(legacy); err == nil && fi.IsDir() {
+		if err := os.Rename(legacy, dir); err != nil {
+			log.Printf("connaio: migrate %s -> %s: %v", legacy, dir, err)
+		}
+	}
 }

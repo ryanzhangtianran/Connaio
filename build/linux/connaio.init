@@ -2,7 +2,7 @@
 # Connaio's headless build as a service where there is no systemd (containers): install.sh puts it in
 # /etc/init.d/connaio; then
 #   /etc/init.d/connaio start|stop|restart|status     # or: service connaio …
-#   tail /var/log/connaio.log                         # its log (the command line's token: /var/lib/connaio-web/web-token)
+#   tail /var/log/connaio.log                         # its log (the command line's token: /var/lib/connaio-server/web-token)
 # Nothing starts it with the container: put /etc/init.d/connaio start in the container's command.
 exe=/opt/connaio/connaio
 # the listen address in /etc/default/connaio, as the systemd unit reads it
@@ -22,7 +22,7 @@ pids() {
 start() {
 	[ -n "$(pids)" ] && return 0
 	# setsid: outlives the shell that started it
-	setsid "$exe" --listen "$CONNAIO_LISTEN" --data-dir /var/lib/connaio-web >>"$log" 2>&1 </dev/null &
+	setsid "$exe" --listen "$CONNAIO_LISTEN" --data-dir /var/lib/connaio-server >>"$log" 2>&1 </dev/null &
 	echo "Connaio 已启动。日志文件：$log"
 }
 

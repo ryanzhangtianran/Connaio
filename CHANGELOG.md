@@ -2,6 +2,16 @@
 
 历史版本已整合为里程碑小版本。每个版本末尾的链接指向对应的 GitHub Release，可下载各平台安装包。
 
+## 2.4.1 · Linux 无界面版目录更名与多用户 TUN DNS 隔离
+
+- **Linux 无界面版**：
+  - 数据目录从 `/var/lib/connaio-web`（非 root 安装为 `~/.local/share/connaio-web`）更名为 `/var/lib/connaio-server`（`~/.local/share/connaio-server`），安装脚本、原地升级（`connaio update`）与 CLI 自动兼容并平滑迁移旧目录。
+  - 修复 `install.sh` 校验 SHA-256 时 GitHub API 回退正则被嵌套 `uploader` 截断的问题，新增 GitHub Release `.sha256` 直链回退，并增加 `/latest` 重试、回退与详细错误提示。
+- **多用户 TUN DNS 隔离**：
+  - 修复 Linux 设置 `connaio tun-users`（`tun.include-uid` / `tun.include-uid-range`）时 `auto-route` 仍劫持系统共享 `systemd-resolved` DNS 的问题：未显式指定 `dns-mode` 时自动禁用系统 DNS 劫持并启用 `sniffer` 域名嗅探，不再向非 TUN 用户下发 Fake-IP。
+
+[下载 2.4.1](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.4.1)
+
 ## 2.4.0 · 全仓安全加固、配置编辑与跨平台稳定性
 
 - **配置合并与统一编辑器修复**：

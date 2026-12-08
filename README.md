@@ -42,7 +42,7 @@
 curl -fsSL https://connaio-dl.ryanzhangtianran.top/install.sh | sudo sh
 ```
 
-- 安装到 `/opt/connaio`，以 systemd 服务 `connaio` 运行，数据在 `/var/lib/connaio-web`。再次运行即更新。
+- 安装到 `/opt/connaio`，以 systemd 服务 `connaio` 运行，数据在 `/var/lib/connaio-server`。再次运行即更新。
 - 无 root 权限时去掉 `sudo` 运行，为当前用户安装到 `~/.local/share/connaio`，以 systemd 用户服务运行（无 systemd 时在后台运行），不支持 TUN 模式。
 - 首次安装且在终端中运行时，会提示输入订阅地址以导入配置，可留空跳过。
 - 未使用 systemd 的系统（如容器）由 `/etc/init.d/connaio start|stop|restart|status` 管理，日志位于 `/var/log/connaio.log`。容器重启后服务不会自动启动，请将 `/etc/init.d/connaio start` 加入容器的启动命令。
@@ -75,7 +75,7 @@ curl -fsSL https://connaio-dl.ryanzhangtianran.top/install.sh | sudo sh
 
   为当前用户安装的：`systemctl --user disable --now connaio`，再删除 `~/.local/share/connaio`、`~/.local/bin/connaio`、`~/.config/systemd/user/connaio.service`、`~/.config/Connaio/connaio.env` 与 `~/.config/Connaio/web-token`，以及 `~/.bashrc` / `~/.zshrc` 中 Connaio 的两行。
 
-  配置与流量统计在数据目录（`/var/lib/connaio-web`，或为当前用户安装时的 `~/.local/share/connaio-web`），卸载时保留，不再需要时一并删除。
+  配置与流量统计在数据目录（`/var/lib/connaio-server`，或为当前用户安装时的 `~/.local/share/connaio-server`），卸载时保留，不再需要时一并删除。
 
 ## Contributions
 

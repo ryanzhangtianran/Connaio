@@ -983,7 +983,14 @@ func logs() error {
 	case own() && systemd():
 		return system("journalctl", "--user-unit", "connaio", "-n", "50", "--no-pager")
 	case own():
-		return system("tail", "-n", "50", filepath.Join(filepath.Dir(filepath.Dir(exe())), "connaio-web", "connaio.log"))
+		base := filepath.Dir(filepath.Dir(exe()))
+		p := filepath.Join(base, "connaio-server", "connaio.log")
+		if _, err := os.Stat(p); err != nil {
+			if leg := filepath.Join(base, "connaio-web", "connaio.log"); func() bool { _, e := os.Stat(leg); return e == nil }() {
+				p = leg
+			}
+		}
+		return system("tail", "-n", "50", p)
 	case !systemd():
 		return system("tail", "-n", "50", initLog)
 	}
