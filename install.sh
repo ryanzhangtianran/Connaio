@@ -218,12 +218,28 @@ enter
 tarball=${CONNAIO_TARBALL:-}
 if [ -z "$tarball" ]; then
   doing 查询 "最新版本"
-  tag=$(curl -fsSL "$site/latest" | tr -d '[:space:]')
+  err=
+  if raw=$(curl -fsSL --retry 2 --retry-delay 1 --connect-timeout 10 --max-time 20 "$site/latest" 2>"$tmp/err"); then
+    tag=$(printf %s "$raw" | tr -d '[:space:]')
+  else
+    tag=
+    err=$(tr '\r' '\n' <"$tmp/err" | grep . | tail -n 1 || true)
+  fi
+  case "$tag" in
+    v[0-9]*.[0-9]*.[0-9]*) ;;
+    *)
+      if eff=$(curl -fsSLI --connect-timeout 10 --max-time 20 -o /dev/null -w '%{url_effective}' "https://github.com/ryanzhangtianran/Connaio/releases/latest" 2>/dev/null); then
+        fb=${eff##*/}
+        case "$fb" in v[0-9]*.[0-9]*.[0-9]*) tag=$fb ;; esac
+      fi
+      ;;
+  esac
   case "$tag" in
     v[0-9]*.[0-9]*.[0-9]*)
       case "$tag" in */* | *..* | *[!A-Za-z0-9._-]*) fail "版本号格式无效：$tag" ;; esac
       ;;
-    *) fail "无法获取最新版本" ;;
+    "") fail "无法获取最新版本${err:+（$err）}" ;;
+    *) fail "无法获取最新版本（返回：$tag）" ;;
   esac
   doing 下载 "Connaio ${tag#v}（linux-$arch）"
   asset="Connaio-${tag#v}-linux-$arch.tar.gz"
