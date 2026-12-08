@@ -1,63 +1,71 @@
 # Connaio 版本历史
 
-历史补丁按系列合并在下面。每组末尾的链接指向该系列最后一个正式发布，可下载对应的安装包。
+历史版本已整合为里程碑小版本。每个版本末尾的链接指向对应的 GitHub Release，可下载各平台安装包。
 
-## 2.3 系列 · 锐捷 SSL VPN（2.3.0–2.3.18）
+## 2.4.0 · 全仓安全加固、配置编辑与跨平台稳定性
 
-- 内核原生实现锐捷 RG-SSLVPN 2.5.0 协议（HTTPS 登录认证、DTLS 1.2 + HMAC-SHA1 Cookie 握手、LZO 压缩与用户态 IP 协议栈，免驱动免 root），支持多 IP 网关端点自动选路与心跳保活。
-- 解析网关下发路由（TLV `0x89`），新增 `RUIJIE` 动态分流规则、`/ruijie` 状态与测试登录接口。
-- 桌面端 VPN 页、配置拆分/订阅待登录及 CLI/TUI 菜单全面支持 Ruijie，可在页面内一键测试登录并勾选网关下发路由。
-- 内核同步上游 mihomo 至 v1.19.34 / Alpha，包含 Tailscale、DNS 切网重置、Linux 进程规则、Sniffer、XHTTP 与内存优化等修复。
-- 通用设置页移除静态说明文字与全局测速地址，日志级别改为分段选择器；测速地址移至代理节点编辑弹窗，支持按节点自定义测速地址。
-- 代理编辑弹窗全面支持 Tailscale、EasyConnect、Ruijie、OpenVPN 及其他所有协议节点，支持为 Tailscale 等 VPN 节点自定义测速地址。
-- 修复应用更新可并发触发多次下载导致进度条抽搐的问题，并在切换页面或重开窗口后恢复进度显示；修复策略页编辑 VPN 节点后草稿未同步、测速组未跳过内置目标、配置页防重入及代理编辑弹窗边界问题。
-- 窗口按屏幕大小打开，最小宽度降到半屏（1440px 以上屏幕为 720px），支持半屏分屏；各页面样式随窄布局自适应。
-- 安全加固：Windows 下 root 内核与子内核的控制管道只允许 SYSTEM 和安装用户访问；订阅不能再开启 `allow-lan`、`listeners` 等对外端口；`settings.json`（含 VPN 密码）与子内核控制套接字改为仅本人可读写。
-- 修复覆写页保存后规则顺序被打乱、恢复备份后配置索引可能被覆盖、内核拒绝的首个配置仍被设为当前配置、重启内核失败后不再推送配置、重连订阅中的 VPN 会生成覆写副本等问题；超过 32 MB 的订阅改为报错而非截断。
-- 流量统计只保留本月明细，traffic.json 体积与写盘量大幅下降；「仅代理」排行改为按代理流量取前列；出口 IP 缓存 10 分钟后刷新；修复 macOS 菜单栏菜单重建时的内存泄漏。
-- 移除顶栏并将系统代理、增强模式与事件按钮移至侧边栏底部，内容区与侧边栏四边对齐且页面滚动时布局比例不再抖动；「DNS」页移除静态灰色说明并将列表项改为折叠行默认一屏展示；优化半屏「活动」页行高消除卡片重叠；修复嵌套/脱离的 `claude.app` 及子进程流量未归并入 `Claude` 的问题。
-- 全应用统一为与「活动」页一致的 20px 圆角柔和阴影 Bento 卡片风格，各分组彩色图标与标题均内置于卡片顶部、整页不溢出且内容超出时在对应卡片内部滚动，同时调轻列表与标题字重、将全局滚动条改为纤细半透明胶囊样式，并移除静态灰色说明文字及策略页顶部冗余模式栏；「DNS」页将多条上游服务器折叠项整合为单块左右分栏卡片，「不分配虚拟 IP 的域名」改为独立编辑弹窗；「关于」页合并至「通用」页底部且代理端口输入框居中；调整半屏「活动」页行高比例让上方卡片更宽松；「配置」页直接展示并编辑合并覆写后的完整配置（保存时自动按差异写回并保留其它覆写），配合左对齐可折叠 YAML 结构目录、语法高亮、搜索跳转与格式化；侧边栏底部精简为轻量的「事件」入口并修复弹窗被侧边栏裁切与左对齐问题。
+- **配置合并与统一编辑器修复**：
+  - 统一配置编辑器改用逻辑合并视图（`EditableFor`），保存不再把未登录的订阅 VPN 节点覆盖为 `type: reject`，也不再把运行时合成的 `TUNNEL-DIRECT` 固化进覆写；编辑非当前激活配置时隔离全局 `override.yaml`，杜绝 VPN 密码、TOTP 与 WireGuard 私钥串写泄漏。
+  - 删除来自原配置或默认值的字段时写入显式删除标记，重载不再静默回弹；修复隐藏最后一条规则无效、`dns.fake-ip-filter` 重复追加与异常 `proxy-groups` 元素的空指针隐患。
+  - 远程订阅新增剥离 `tuic-server`、`iptables`、`external-doh-server` 与 `dns.listen`，防止订阅开放外部端口或篡改宿主机防火墙。
+  - 前端编辑器修复搜索框按回车抢占焦点导致误删 YAML 的问题、保存期编辑竞态与旧内容闪回、CRLF 配置偏移错位、跨 token 搜索高亮缺失，并支持流式数组 URL/IPv6 高亮与目录稳定展开。
+- **安全与跨平台底层修复**：
+  - 修复 macOS `freeWebView` 在 MRC 下的释放后使用（UAF）风险、`pngOf` 零尺寸除零、`SMAppService` 空错误指针解引用及 `kqueue` 关闭竞态。
+  - 加固 Windows 守护进程与自动更新：规范化 Program Files 路径校验、收紧 `ProgramData\Connaio Core` 访问权限至当前用户、转义 PowerShell 单引号、等待服务彻底停止后再覆盖文件、移除固定 `%TEMP%` 更新文件路径，并修正安装包清单版本号与卸载时 WebView2 数据目录清理。
+  - 收紧 Unix 运行目录、日志、PID 与 `traffic.json` 权限至 `0700`/`0600`，子进程内核直设 `CONNAIO_SOCKET_UID` 消除控制套接字 `0666` 窗口；加强备份恢复 zip 总大小与文件数上限校验并加锁保护。
+  - Linux 无界面版：`install.sh` 新增强制 SHA-256 校验和与严格版本号检查，修复多项 Shell 边界问题与非默认监听地址兼容；CLI 新增 `connaio update`，TUI 更新改为调用带 SHA-256 校验的内置更新器；修复非 root 升级误判系统 unit 与 SysV `connaio.init` 参数展开问题。
+- **并发、功能与前端体验**：
+  - 修复 `VPNTest` 面对 SSH（`:22`）等服务端先发包协议误判失败与 CRLF 校验问题；修复 IPv6 单主机策略误用 `/32`、32 位平台排序溢出、测速耗时除零与多处 Go 数据竞争。
+  - 修复前端活动页 `useWholeRows` 窄屏双列除零与 `ResizeObserver` 未绑定、窄矮窗口流量排行塌陷、出口 IP/国旗异步竞态、增强页开关冒泡折叠、设备策略弹窗串态、VPN 改名后断开失败与多处 CSS 优先级/对比度问题，并清理遗留冗余样式与未用导出。
+  - 补充前端单元测试、开启 TypeScript `noImplicitAny`、加固 CI 竞态与多平台测试、统一 macOS 15 部署目标，并全面同步更新 README 与使用说明。
 
-[下载 2.3.18](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.3.18)
+[下载 2.4.0](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.4.0)
 
-## 2.2 系列 · 实时连接与配置可靠性（2.2.0–2.2.4）
+## 2.3.0 · 锐捷 SSL VPN、Bento 卡片改版与统一配置编辑器
 
-- 命令行菜单的「连接」页约每秒自动更新，尽量保留滚动位置。离开后停止刷新。
-- 命令行菜单的选中项改为整行高亮，不再显示箭头，各项文字左对齐。
-- 命令行菜单增加 Nerd Font 图标和字母快捷键，状态改为底部状态栏，标题与按键提示嵌入边框。终端未使用 Nerd Font 时可设置 `CONNAIO_ICONS=plain`。
-- TUN 模式切换统一写入设置、校验和重载配置。操作失败时恢复先前的设置、覆写和磁盘启动配置。
-- 桌面端共用连接视图、出口 IP 查询和隧道路由展示。服务端统一管理连接快照与流量采样。
-- macOS 菜单栏图标缩小并垂直居中，与相邻图标高度、位置一致。
-- 由其他应用启动的程序计入该应用，如 Claude Code 计入 Claude，不再单列。
+- 内核原生实现锐捷 RG-SSLVPN 2.5.0 协议（HTTPS 登录认证、DTLS 1.2 + HMAC-SHA1 Cookie 握手、LZO 压缩与用户态 IP 协议栈，免驱动免 root），支持多 IP 网关选路、心跳保活与 TLV `0x89` 动态分流规则；桌面端 VPN 页、订阅待登录与 CLI/TUI 全面支持 Ruijie。
+- 内核同步上游 mihomo 至 v1.19.34，包含 Tailscale、DNS 切网重置、Linux 进程规则、Sniffer、XHTTP 与内存优化等修复。
+- 全应用统一为 20px 圆角 Bento 卡片布局：彩色图标与标题内置卡片顶部、整页不溢出且内部滚动、纤细半透明滚动条，窗口支持按屏幕自适应缩至半屏；侧边栏底部精简为轻量「事件」入口；「关于」合并至「通用」页；「DNS」页上游服务器整合为左右分栏卡片，「不分配虚拟 IP 的域名」改为独立弹窗。
+- 「配置」页改版为直接展示并编辑合并覆写后的完整配置（保存按差异写回），配套可折叠 YAML 结构目录、语法高亮、搜索跳转与格式化。
+- 代理编辑弹窗全面支持 Tailscale、EasyConnect、Ruijie、OpenVPN 等全部协议及按节点自定义测速地址。
+- 安全与可靠性加固：收紧 Windows 管道与本地配置权限、限制远程订阅敏感字段与 32 MB 体积上限、防止更新并发下载、流量账本仅保留本月明细，并修复嵌套 `claude.app` 归并、覆写规则顺序及 macOS 菜单栏内存泄漏等问题。
 
-[下载 2.2.4](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.2.4)
+[下载 2.3.0](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.3.0)
 
-## 2.1 系列 · Linux 命令行管理（2.1.0–2.1.9）
+## 2.2.0 · 实时连接、TUI 菜单升级与配置可靠性
 
-- Linux 无界面版改用命令行和全屏管理菜单。菜单支持节点选择与测速、配置管理、VPN 登录与断开、TUN 设置及服务管理。
-- 支持编辑订阅地址、删除配置和按 Linux 用户限制 TUN 接管范围。修复无界面版开启增强模式后未启用 TUN 的问题。
-- 完善订阅内 VPN 的手动登录、Tailscale 节点命名和 VPN 网段的系统代理处理。
+- 命令行菜单的「连接」页每秒自动刷新并保持滚动位置，菜单支持 Nerd Font 图标、字母快捷键、整行高亮、底部状态栏与边框内嵌标题（可通过 `CONNAIO_ICONS=plain` 隐藏图标）。
+- TUN 模式切换统一写入设置、校验和重载配置，失败时完整回滚先前的设置、覆写与启动配置。
+- 桌面端共用连接视图、出口 IP 查询和隧道路由展示；服务端统一管理连接快照与流量采样。
+- 优化 macOS 菜单栏图标尺寸与垂直居中对齐；由其他应用启动的子程序（如 Claude Code）归并计入父应用。
 
-[下载 2.1.9](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.1.9)
+[下载 2.2.0](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.2.0)
 
-## 2.0 系列 · 桌面版与 VPN（2.0.0–2.0.1）
+## 2.1.0 · Linux 命令行与全屏管理菜单
 
-- 改进 macOS 菜单栏的进程流量展示和刷新，避免菜单打开时的行数抖动和裁切。
-- 完善订阅内 VPN 管理，配置页与规则保持同步。修复 Linux 用户安装下的服务管理。
+- Linux 无界面版推出命令行与全屏 TUI 管理菜单，支持节点选择与测速、配置增删改与更新、VPN 登录与断开、TUN 开关、按 Linux 用户限制 TUN 接管范围（`tun-users`）及服务管理。
+- 修复无界面版开启增强模式后未启用 TUN 的问题，完善订阅内 VPN 手动登录、Tailscale 节点命名与 VPN 网段系统代理处理。
 
-[下载 2.0.1](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.0.1)
+[下载 2.1.0](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.1.0)
 
-## 1.1–1.2 系列 · 安装与配置管理（1.1.0–1.2.0）
+## 2.0.0 · 桌面端体验与订阅 VPN 管理
 
-- 改进 Linux 安装界面和进度提示，支持从当前 shell 开启或关闭代理环境变量。
-- 收紧订阅可下发的配置范围，修正规则编辑、流量账本保存和服务更新的边界情况。
-- 将 `connaio-core` 纳入仓库的子模块，便于跟踪和构建配套内核。
+- 改进 macOS 菜单栏进程流量展示与刷新策略，避免菜单打开时行数抖动和裁切。
+- 完善订阅内 VPN 管理并保持配置页与规则同步，修复 Linux 用户安装下的服务管理问题。
 
-[下载 1.2.0](https://github.com/ryanzhangtianran/Connaio/releases/tag/v1.2.0)
+[下载 2.0.0](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.0.0)
 
-## 早期版本至 1.0.2 · 桌面与 Linux 无界面版
+## 1.1.0 · 安装体验、安全加固与内核子模块
 
-- 逐步提供规则分流、系统代理、TUN、VPN 和反向隧道，以及配置管理、连接与流量监视。
-- Linux 无界面版支持指定监听地址、在无 systemd 环境运行，并提供 `connaio run` 和部分 TUN 管理命令。
+- 改进 Linux 安装脚本交互与进度条，支持非 root 用户安装及 `connaio enable` / `disable` 快速切换当前终端代理变量。
+- 收紧订阅可下发的配置范围，修正规则编辑、流量账本并发保存与服务更新边界情况，优化 macOS 空闲 CPU 占用。
+- 将 `connaio-core` 纳入仓库子模块，便于跟踪和统一构建配套内核。
 
-[下载 1.0.2](https://github.com/ryanzhangtianran/Connaio/releases/tag/v1.0.2)
+[下载 1.1.0](https://github.com/ryanzhangtianran/Connaio/releases/tag/v1.1.0)
+
+## 1.0.0 · 桌面端与 Linux 无界面版初版
+
+- 提供跨平台桌面端（macOS / Windows / Linux）与 Linux 无界面版，支持规则分流、系统代理、增强模式与部分增强、EasyConnect/WireGuard/OpenVPN/Tailscale VPN、WireGuard 反向隧道、配置覆写以及实时连接与流量监视。
+- Linux 无界面版支持指定监听地址、无 systemd 容器环境运行（`/etc/init.d/connaio`）、`connaio run` 单命令代理、部分 TUN 管理与应用自更新。
+
+[下载 1.0.0](https://github.com/ryanzhangtianran/Connaio/releases/tag/v1.0.0)
