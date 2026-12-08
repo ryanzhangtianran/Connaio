@@ -102,7 +102,7 @@ static void setAppearance(void *p, int kind) {
 // pngOf draws img into a px×px PNG, centred and scaled so its longer side fills it, in a malloc'd
 // buffer of *n bytes, or NULL.
 static void *pngOf(NSImage *img, int px, int *n) {
-	if (!img) return NULL;
+	if (!img || px <= 0 || img.size.width <= 0 || img.size.height <= 0) return NULL;
 	NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:px pixelsHigh:px
 		bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0] autorelease];
 	[NSGraphicsContext saveGraphicsState];
@@ -145,6 +145,7 @@ static void freeWebView(void *p) {
 	((id<WailsWebViewHolder>)w).webView = nil;
 	if ([w.delegate respondsToSelector:@selector(setWebView:)]) ((id<WailsWebViewHolder>)w.delegate).webView = nil;
 	[w makeFirstResponder:nil];
+	[view retain]; // superview may hold the sole reference under MRC; keep alive until teardown finishes
 	[view stopLoading];
 	[view removeFromSuperview];
 	SEL closePage = NSSelectorFromString(@"_close"); // WebKit's own: ends the page and its process
@@ -153,6 +154,7 @@ static void freeWebView(void *p) {
 	} else {
 		[view loadHTMLString:@"" baseURL:nil]; // at least the page's memory goes
 	}
+	[view release];
 }
 
 // iconPNG is the Finder icon of path as a 64 px PNG.

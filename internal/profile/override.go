@@ -333,7 +333,12 @@ func (s *Store) ReplaceRule(index int, rule string) error {
 		if seq == nil || index < 0 || index >= len(seq.Content) {
 			return errors.New("只能编辑自己添加的规则")
 		}
-		seq.Content[index].Value = rule
+		n := seq.Content[index]
+		n.Kind = yaml.ScalarNode
+		n.Tag = "!!str"
+		n.Style = 0
+		n.Value = rule
+		n.Content = nil
 		return nil
 	})
 }
@@ -356,6 +361,8 @@ func (s *Store) HideRule(rule string) error {
 
 // editOverride applies change to the override's YAML tree, keeping comments and layout.
 func (s *Store) editOverride(change func(root *yaml.Node) error) error {
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
 	text, err := s.Override()
 	if err != nil {
 		return err
@@ -380,7 +387,7 @@ func (s *Store) editOverride(change func(root *yaml.Node) error) error {
 	if err != nil {
 		return err
 	}
-	return s.SetOverride(string(b))
+	return s.setOverrideLocked(string(b))
 }
 
 func valueOf(m *yaml.Node, key string) *yaml.Node {

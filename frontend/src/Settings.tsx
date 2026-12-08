@@ -4,15 +4,15 @@ import type { About, DNSLeak, LeakServer, Update, UpdateProgress } from "../bind
 import { on } from "./hooks";
 import Dialog from "./Dialog";
 import { Icon } from "./icons";
-import { copyText, errText, platform, plain, sizeText, words, validPort } from "./format";
+import { cidr, copyText, errText, platform, plain, sizeText, words, validPort } from "./format";
 
 
-// Row is one setting: title and description, the control at the right; a list row lists its items below.
-function Row({ title, desc, list, children }: { title: string; desc?: React.ReactNode; list?: boolean; children: React.ReactNode }) {
+// Row is one setting: title and description, the control at the right.
+function Row({ title, desc, children }: { title: string; desc?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className={list ? "setting-row list-row" : "setting-row"}>
+    <div className="setting-row">
       <div><div className="setting-title">{title}</div>{desc && <div className="muted small">{desc}</div>}</div>
-      <div className={list ? "list-items" : "setting-control"}>{children}</div>
+      <div className="setting-control">{children}</div>
     </div>
   );
 }
@@ -40,7 +40,7 @@ export function Switch({ on, onChange, disabled }: { on: boolean; onChange: (v: 
 // it adds, the page's first step.
 export function AddTile({ label, empty, onClick, disabled }: { label: string; empty: boolean; onClick: () => void; disabled?: boolean }) {
   return (
-    <button className={`tile add ${empty ? "first" : ""}`} disabled={disabled} onClick={onClick} title={label} aria-label={label}>
+    <button className="tile add" disabled={disabled} onClick={onClick} title={label} aria-label={label}>
       ＋{empty && <span className="add-label">{label}</span>}
     </button>
   );
@@ -120,13 +120,21 @@ function ProxySettings({ port }: { port: number }) {
   const [bypass, setBypass] = useState<string[]>([]);
   const [editingBypass, setEditingBypass] = useState(false);
   const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     SystemProxyService.Bypass().then((b) => setBypass(b ?? []));
+    return () => clearTimeout(copyTimer.current);
   }, []);
   // the shell's own syntax: PowerShell on Windows, sh elsewhere
   const command = platform === "windows"
     ? `$env:HTTP_PROXY="http://127.0.0.1:${port}"; $env:HTTPS_PROXY="http://127.0.0.1:${port}"; $env:ALL_PROXY="socks5://127.0.0.1:${port}"`
     : `export http_proxy=http://127.0.0.1:${port} https_proxy=http://127.0.0.1:${port} all_proxy=socks5://127.0.0.1:${port}`;
+  const copy = () => {
+    copyText(command);
+    setCopied(true);
+    clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopied(false), 1500);
+  };
   return (
     <Section title="代理" icon="shuffle" tone="purple">
       <Row title="不经代理" desc={bypass.length ? `${bypass.slice(0, 3).join("、")}${bypass.length > 3 ? ` 等 ${bypass.length} 项` : ""}` : undefined}>
@@ -135,11 +143,11 @@ function ProxySettings({ port }: { port: number }) {
       {editingBypass && (
         <Dialog title="不经代理" sub="这些地址直连，不经系统代理；本机与局域网默认直连" className="narrow" onClose={() => setEditingBypass(false)}
           foot={<button className="btn primary" onClick={() => setEditingBypass(false)}>完成</button>}>
-          <ListEditor title="" items={bypass} placeholder="如 *.corp.example、10.1.0.0/16" save={(next) => SystemProxyService.SetBypass(next).then(() => setBypass(next))} />
+          <ListEditor items={bypass} placeholder="如 *.corp.example、10.1.0.0/16" save={(next) => SystemProxyService.SetBypass(next).then(() => setBypass(next))} />
         </Dialog>
       )}
       <Row title="终端代理命令">
-        <button className="btn ctl" onClick={() => { copyText(command); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "已复制" : "复制"}</button>
+        <button className="btn ctl" onClick={copy}>{copied ? "已复制" : "复制"}</button>
       </Row>
     </Section>
   );
@@ -256,34 +264,26 @@ function updateLabel(p: UpdateProgress | null) {
   return p?.total ? `下载中 ${Math.floor((p.done / p.total) * 100)}%` : "下载中…";
 }
 
-// ListSetting edits a string list setting item by item: each one a row that can be removed, and an
-// input to add one; every change is saved right away.
-// fix, when given, completes an entry before it is added (e.g. a bare IP into a CIDR), or refuses it
-// with null, and invalid says why.
-// collapsible folds the list into a single summary row until clicked, keeping pages like DNS one screen tall.
-export function ListSetting({ path, collapsible, ...rest }: { title: string; desc?: string; path: string; placeholder: string; fix?: (v: string) => string | null; invalid?: string; collapsible?: boolean }) {
+// ListSetting edits a collapsible string list setting item by item.
+export function ListSetting({ path, title, placeholder, fix, invalid }: { title: string; path: string; placeholder: string; fix?: (v: string) => string | null; invalid?: string; collapsible?: boolean }) {
   const [list, setList] = useSetting<string[]>(path, []);
   const items = list ?? [];
-  if (collapsible) {
-    const summary = items.length ? `${items[0]}${items.length > 1 ? ` 等 ${items.length} 项` : ""}` : "未设置";
-    return (
-      <details className="setting-row fold-row">
-        <summary className="fold-head">
-          <span className="setting-title">{rest.title}</span>
-          <span className="fold-meta muted small"><span className="fold-summary">{summary}</span></span>
-        </summary>
-        <div className="fold-body">
-          <ListEditor title="" items={items} save={setList} placeholder={rest.placeholder} fix={rest.fix} invalid={rest.invalid} />
-        </div>
-      </details>
-    );
-  }
-  return <ListEditor items={items} save={setList} {...rest} />;
+  const summary = items.length ? `${items[0]}${items.length > 1 ? ` 等 ${items.length} 项` : ""}` : "未设置";
+  return (
+    <details className="setting-row fold-row">
+      <summary className="fold-head">
+        <span className="setting-title">{title}</span>
+        <span className="fold-meta muted small"><span className="fold-summary">{summary}</span></span>
+      </summary>
+      <div className="fold-body">
+        <ListEditor items={items} save={setList} placeholder={placeholder} fix={fix} invalid={invalid} />
+      </div>
+    </details>
+  );
 }
 
-// ListEditor is a list setting's row: its items, each removable, and a box to add one; save keeps
-// the new list, and a failure says why in place of the description, so nothing below moves.
-function ListEditor({ title, desc, items, save: keep, placeholder, fix = (v) => v, invalid = "格式无效" }: { title: string; desc?: string; items: string[]; save: (next: string[]) => Promise<void>; placeholder: string; fix?: (v: string) => string | null; invalid?: string }) {
+// ListEditor edits a string list inside a dialog or fold body; save keeps the new list.
+function ListEditor({ items, save: keep, placeholder, fix = (v) => v, invalid = "格式无效" }: { items: string[]; save: (next: string[]) => Promise<void>; placeholder: string; fix?: (v: string) => string | null; invalid?: string }) {
   const [item, setItem] = useState("");
   const [error, setError] = useState("");
   const save = (next: string[]) => { setError(""); return keep(next).catch((e) => { setError(errText(e)); throw e; }); };
@@ -293,16 +293,18 @@ function ListEditor({ title, desc, items, save: keep, placeholder, fix = (v) => 
     if (v === null) return setError(invalid);
     if (v && !items.includes(v)) save([...items, v]).then(() => setItem(""), () => {});
   };
-  const list = <>
-    {items.map((v, i) => <ListItem key={v} onRemove={() => save(items.filter((_, j) => j !== i)).catch(() => {})}><span className="list-value">{v}</span></ListItem>)}
-    <div className="list-add">
-      <input {...plain} autoFocus={!title} className="code-input" placeholder={placeholder} value={item} onChange={(e) => setItem(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-      <button className="btn" disabled={!item.trim()} onClick={add}>添加</button>
-    </div>
-  </>;
-  // no title: the list alone, for a sheet that has its own
-  if (!title) return <>{error && <div className="small error list-error">{error}</div>}<div className="list-items">{list}</div></>;
-  return <Row list title={title} desc={error ? <span className="error">{error}</span> : desc}>{list}</Row>;
+  return (
+    <>
+      {error && <div className="small error list-error">{error}</div>}
+      <div className="list-items">
+        {items.map((v, i) => <ListItem key={`${v}#${i}`} onRemove={() => save(items.filter((_, j) => j !== i)).catch(() => {})}><span className="list-value">{v}</span></ListItem>)}
+        <div className="list-add">
+          <input {...plain} autoFocus className="code-input" placeholder={placeholder} value={item} onChange={(e) => setItem(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+          <button className="btn" disabled={!item.trim()} onClick={add}>添加</button>
+        </div>
+      </div>
+    </>
+  );
 }
 
 // UpstreamCard edits all upstream DNS server lists and nameserver-policy in a single split-pane card,
@@ -370,13 +372,13 @@ function UpstreamCard() {
           <div className="dns-split-list">
             {curList ? (
               curList.items.length === 0 ? <div className="pane-empty muted small">未设置</div> : curList.items.map((v, i) => (
-                <ListItem key={v} onRemove={() => saveList(curList.items.filter((_, j) => j !== i)).catch(() => {})}>
+                <ListItem key={`${v}#${i}`} onRemove={() => saveList(curList.items.filter((_, j) => j !== i)).catch(() => {})}>
                   <span className="list-value">{v}</span>
                 </ListItem>
               ))
             ) : (
               entries.length === 0 ? <div className="pane-empty muted small">未设置</div> : entries.map(([d, v]) => (
-                <ListItem key={d} onRemove={() => setPolicy(Object.fromEntries(entries.filter(([k]) => k !== d))).catch((e) => setError(errText(e)))}>
+                <ListItem key={d} onRemove={() => { setError(""); setPolicy(Object.fromEntries(entries.filter(([k]) => k !== d))).catch((e) => setError(errText(e))); }}>
                   <span className="list-value">{d}</span><span className="list-value muted">{asList(v).join(", ")}</span>
                 </ListItem>
               ))
@@ -490,7 +492,7 @@ export function Dns() {
         <Row title="地址段">
           <div className="inline">
             <input value={rangeText} onChange={(e) => setRangeText(e.target.value)} style={{ width: 160 }} />
-            <button className="btn ctl" disabled={rangeText === range || !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(rangeText.trim())} onClick={() => setRange(rangeText.trim())}>保存</button>
+            <button className="btn ctl" disabled={rangeText.trim() === range || !rangeText.includes("/") || rangeText.includes(":") || cidr(rangeText.trim()) === null} onClick={() => setRange(rangeText.trim())}>保存</button>
           </div>
         </Row>
         <Row title="不分配虚拟 IP 的域名">
@@ -500,7 +502,7 @@ export function Dns() {
         {editingFilter && (
           <Dialog title="不分配虚拟 IP 的域名" className="narrow" onClose={() => setEditingFilter(false)}
             foot={<button className="btn primary" onClick={() => setEditingFilter(false)}>完成</button>}>
-            <ListEditor title="" items={filterItems} placeholder="如 +.lan、time.*.com" save={setFakeFilter} />
+            <ListEditor items={filterItems} placeholder="如 +.lan、time.*.com" save={setFakeFilter} />
           </Dialog>
         )}
       </Section>

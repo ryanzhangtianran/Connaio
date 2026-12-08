@@ -18,6 +18,7 @@ var appVersion = "dev"
 // SettingsService covers the GUI-side settings: launch at login and the about page.
 type SettingsService struct {
 	core        *CoreService
+	profiles    *ProfileService
 	settings    *settingsFile
 	openMonitor func()             // app.go: shows the floating process monitor
 	setTheme    func(theme string) // app.go: dresses the open windows

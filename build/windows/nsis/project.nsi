@@ -110,7 +110,9 @@ Section "uninstall"
     nsExec::ExecToLog 'sc delete ${CORE_SERVICE}'
     RMDir /r "${CORE_DATA}"
 
-    RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
+    SetShellVarContext current
+    RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the current user's WebView2 DataPath
+    !insertmacro wails.setShellContext
 
     RMDir /r $INSTDIR
 

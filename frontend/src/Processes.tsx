@@ -103,7 +103,7 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
             {showTools && <details className="plist-group">
               <summary className="plist-row static">
                 <div className="plist-main"><div className="plist-name">命令行工具</div></div>
-                <Switch on={pickedTools.length > 0} onChange={setTools} />
+                <span onClick={(e) => e.stopPropagation()}><Switch on={pickedTools.length > 0} onChange={setTools} /></span>
               </summary>
               {toolNames.map((t) => (
                 <div key={t} className="plist-row static sub">
@@ -111,7 +111,7 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
                   <Switch on={has(t)} onChange={(v) => toggle(t, v)} />
                 </div>
               ))}
-              <form className="plist-row static sub" onSubmit={(e) => { e.preventDefault(); const t = newTool.trim(); if (!has(t)) toggle(t, true); setNewTool(""); }}>
+              <form className="plist-row static sub" onSubmit={(e) => { e.preventDefault(); const t = newTool.trim(); if (t && !has(t)) toggle(t, true); setNewTool(""); }}>
                 <input className="grow" {...plain} placeholder="命令名，如 codex、uv" value={newTool} onChange={(e) => setNewTool(e.target.value)} />
                 <button className="btn" type="submit" disabled={!newTool.trim()}>添加</button>
               </form>
@@ -124,7 +124,7 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
                   <div className="plist-name" title={r.exec}>{r.name}</div>
                 </div>
                 <span className="muted small">{sources[r.source] ?? "未运行"}</span>
-                <Switch on={has(r.exec)} onChange={(v) => toggle(r.exec, v)} />
+                <span onClick={(e) => e.stopPropagation()}><Switch on={has(r.exec)} onChange={(v) => toggle(r.exec, v)} /></span>
               </>;
               if (ks.length === 0) return <div key={r.exec} data-flip={r.exec} className="plist-row static">{row}</div>;
               return (

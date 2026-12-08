@@ -64,7 +64,7 @@ func init() {
 	application.RegisterEvent[string]("navigate") // page key the window should show, e.g. from the menu bar
 }
 
-// Event is something worth telling the user, listed under the topbar's events button.
+// Event is something worth telling the user, listed under the sidebar's events popover.
 type Event struct {
 	Time  string `json:"time"`  // 2026/10/8 19:27:19
 	Level string `json:"level"` // info, warning or error

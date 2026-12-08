@@ -59,7 +59,9 @@ func (s *ToolService) RelayVersions() []string {
 			continue
 		}
 		h := sha256.New()
-		if _, err := io.Copy(h, r); err == nil {
+		_, err = io.Copy(h, r)
+		_ = r.Close()
+		if err == nil {
 			versions = append(versions, fmt.Sprintf("%x", h.Sum(nil)))
 		}
 	}
@@ -88,6 +90,7 @@ d="$HOME/.connaio"; n="$1"; unit="connaio-relay-$n"; run="$d/connaio-relay -c $d
 umask 077
 mkdir -p "$d"
 cat > "$d/$n.json"
+chmod 600 "$d/$n.json"
 command -v loginctl >/dev/null 2>&1 && loginctl enable-linger >/dev/null 2>&1 || true
 if systemctl --user show-environment >/dev/null 2>&1 && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ]; then
   mkdir -p "$HOME/.config/systemd/user"

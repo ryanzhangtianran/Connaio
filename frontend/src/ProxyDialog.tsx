@@ -28,7 +28,7 @@ const transport: Field[] = [
 ];
 const ssCiphers = ["aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305", "none"];
 
-export const protocols: Record<string, { label: string; fields: Field[]; noServer?: boolean; editOnly?: boolean }> = {
+const protocols: Record<string, { label: string; fields: Field[]; noServer?: boolean; editOnly?: boolean }> = {
   http: { label: "HTTP", fields: [{ key: "username", label: "用户名" }, { key: "password", label: "密码", kind: "password" }, { key: "tls", label: "TLS", kind: "bool" }, ...tlsFields] },
   socks5: { label: "SOCKS5", fields: [{ key: "username", label: "用户名" }, { key: "password", label: "密码", kind: "password" }, { key: "tls", label: "TLS", kind: "bool" }, { key: "skip-cert-verify", label: "跳过证书验证", kind: "bool" }] },
   ss: { label: "Shadowsocks", fields: [{ key: "cipher", label: "加密方式", kind: "select", options: ssCiphers, def: "aes-128-gcm" }, { key: "password", label: "密码", kind: "password" }] },
@@ -234,7 +234,7 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
               <>
                 <div className="group-title">更多设置（YAML，合并到上面的字段）</div>
                 <div className="plist">
-                  <textarea className="code override" rows={6} spellCheck={false} placeholder={"plugin: obfs\nplugin-opts:\n  mode: tls"} value={extra} onChange={(e) => setExtra(e.target.value)} />
+                  <textarea className="code" rows={6} spellCheck={false} placeholder={"plugin: obfs\nplugin-opts:\n  mode: tls"} value={extra} onChange={(e) => setExtra(e.target.value)} />
                 </div>
               </>
             )}

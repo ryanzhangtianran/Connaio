@@ -35,7 +35,20 @@ func Installed() bool {
 // inProgramFiles says whether path is under Program Files, which only administrators can write.
 func inProgramFiles(path string) bool {
 	pf := os.Getenv("ProgramFiles")
-	return pf != "" && strings.HasPrefix(strings.ToLower(path), strings.ToLower(strings.TrimRight(pf, `\`))+`\`)
+	if pf == "" || path == "" {
+		return false
+	}
+	cleanPath := filepath.Clean(path)
+	cleanPF := strings.TrimRight(filepath.Clean(pf), `\`)
+	return strings.HasPrefix(strings.ToLower(cleanPath), strings.ToLower(cleanPF)+`\`)
+}
+
+func dirGrants() string {
+	grants := "*S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F"
+	if u, err := user.Current(); err == nil && u.Uid != "" {
+		grants += " *" + u.Uid + ":(OI)(CI)RX"
+	}
+	return grants
 }
 
 // installScript sets the service up (or points an existing one at core) and starts it: core itself
@@ -51,9 +64,11 @@ func installScript(core, stage string) string {
 		// (by SID: the names are localised)
 		"icacls " + q(Dir) + " /reset /T /C >nul || exit /b 1", // drops explicit grants a user added to a folder made beforehand
 		"icacls " + q(Dir) + " /setowner *S-1-5-32-544 /T /C >nul || exit /b 1",
-		"icacls " + q(Dir) + " /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /T /C >nul || exit /b 1",
+		"icacls " + q(Dir) + " /inheritance:r /grant:r " + dirGrants() + " /T /C >nul || exit /b 1",
 		"if not exist " + q(filepath.Join(Dir, "config.yaml")) + " copy /Y " + q(filepath.Join(stage, "config.yaml")) + " " + q(filepath.Join(Dir, "config.yaml")) + " >nul || exit /b 1",
 		"sc stop " + Service + " >nul 2>&1",
+		"for /L %%i in (1,1,20) do (sc query " + Service + " >nul 2>&1 || goto :stopped & sc query " + Service + " | findstr /C:\"STOPPED\" >nul && goto :stopped & ping -n 2 127.0.0.1 >nul)",
+		":stopped",
 	}
 	if inProgramFiles(core) {
 		exe = core
@@ -139,7 +154,8 @@ func asAdmin(script func(stage string) (string, error)) error {
 	if err := os.WriteFile(path, []byte(batch), 0o644); err != nil {
 		return err
 	}
-	ps := "$p = Start-Process cmd.exe -ArgumentList '/c','\"" + path + "\"' -Verb RunAs -Wait -PassThru; exit $p.ExitCode"
+	escaped := strings.ReplaceAll(path, "'", "''")
+	ps := "$p = Start-Process cmd.exe -ArgumentList '/c','\"" + escaped + "\"' -Verb RunAs -Wait -PassThru; exit $p.ExitCode"
 	out, err := run.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", ps).CombinedOutput()
 	text := strings.TrimSpace(string(out))
 	switch {

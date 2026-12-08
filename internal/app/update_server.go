@@ -25,6 +25,7 @@ func unpack(tarball, dir string) error {
 	if err != nil {
 		return err
 	}
+	defer gz.Close()
 	var written []string // the targets, each written at target+".new"
 	defer func() {
 		for _, dst := range written {

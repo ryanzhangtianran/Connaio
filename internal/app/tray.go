@@ -131,10 +131,16 @@ func newTrayMenu(t *trayMenu) {
 		}
 	}()
 	t.sysProxy.onChange = func(on bool) { t.locked(func() { t.proxy = on; t.setOn(t.proxyItem, on) }) }
-	t.enhanced.onChange = func(bool) { t.locked(func() { t.enh = t.enhanced.Mode(); t.checkEnhanced() }) }
+	t.enhanced.onChange = func(bool) {
+		go func() {
+			mode := t.enhanced.Mode()
+			full, partial, granted := t.enhanced.Full(), t.enhanced.Partial(), t.enhanced.DaemonInstalled()
+			t.locked(func() { t.enh = mode; t.applyEnhanced(full, partial, granted) })
+		}()
+	}
 	t.app.Event.On("setting", func(e *application.CustomEvent) {
 		if e.Data == "capture.mode" {
-			t.locked(t.checkEnhanced)
+			go t.refreshEnhanced()
 		}
 	})
 	t.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
@@ -213,15 +219,22 @@ func (t *trayMenu) setMode(mode string) {
 	})
 }
 
-// checkEnhanced ticks enhanced mode and partial enhancement as chosen; both need root.
-func (t *trayMenu) checkEnhanced() {
+// refreshEnhanced queries enhanced/daemon state off the lock, then applies it to the menu items.
+func (t *trayMenu) refreshEnhanced() {
 	full, partial, granted := t.enhanced.Full(), t.enhanced.Partial(), t.enhanced.DaemonInstalled()
+	t.locked(func() { t.applyEnhanced(full, partial, granted) })
+}
+
+// applyEnhanced ticks enhanced mode and partial enhancement as chosen; both need root. Callers hold t.mu.
+func (t *trayMenu) applyEnhanced(full, partial, granted bool) {
 	t.setOn(t.enhancedItem, full)
 	t.setOn(t.partialItem, partial)
 	t.enhancedItem.SetEnabled(granted)
 	t.partialItem.SetEnabled(granted)
 	if partial && full {
 		t.details[t.partialItem] = dot("warn", "增强模式下暂停")
+	} else {
+		delete(t.details, t.partialItem)
 	}
 }
 
@@ -236,7 +249,7 @@ func (t *trayMenu) toggleEnhanced(full bool) {
 	if err != nil {
 		notify("error", "切换增强模式失败：%v", err)
 	}
-	t.locked(t.checkEnhanced) // also puts the checkbox back after a failure
+	t.refreshEnhanced() // also puts the checkbox back after a failure
 }
 
 // loop refreshes the groups and profiles every 5s (the process rows and speed come from the data
@@ -535,17 +548,20 @@ func (t *trayMenu) partialApps() []partialApp {
 }
 
 // runningAppsCached is runningApps at most every 30s: the tick rebuilds the submenu every 5s, and
-// the listing is a process scan (ps, /proc, PowerShell). Called from the loop goroutine only.
+// the listing is a process scan (ps, /proc, PowerShell).
 var appsCache struct {
+	mu   sync.Mutex
 	at   time.Time
 	list []ProcessChoice
 }
 
 func runningAppsCached() []ProcessChoice {
+	appsCache.mu.Lock()
+	defer appsCache.mu.Unlock()
 	if time.Since(appsCache.at) > 30*time.Second {
 		appsCache.list, appsCache.at = runningApps(), time.Now()
 	}
-	return appsCache.list
+	return slices.Clone(appsCache.list)
 }
 
 // togglePartialApp picks exec for partial enhancement, or drops it when picked.
@@ -724,7 +740,7 @@ func (t *trayMenu) build(groups []Group, list Profiles, vpns map[string]string, 
 	})
 	t.partialItem = t.addSwitch(m, "部分增强", false).OnClick(func(*application.Context) { go t.toggleEnhanced(false) })
 	t.enhancedItem = t.addSwitch(m, "增强模式", false).OnClick(func(*application.Context) { go t.toggleEnhanced(true) })
-	t.checkEnhanced()
+	t.applyEnhanced(t.enhanced.Full(), t.enhanced.Partial(), t.enhanced.DaemonInstalled())
 
 	// 配置: what the menu can change in place, each with the window's page for the rest at the end
 	header("配置")

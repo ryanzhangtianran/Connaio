@@ -82,6 +82,11 @@ func Run(fs.FS, []byte) error {
 		log.Fatal((&http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}).Serve(front))
 	}()
 	// the token itself never in the log: the journal is readable by more than root
+	if host, _, err := net.SplitHostPort(*listen); err == nil {
+		if ip := net.ParseIP(host); host == "" || (ip != nil && !ip.IsLoopback()) || (ip == nil && !strings.EqualFold(host, "localhost")) {
+			log.Printf("WARNING: listening on non-loopback address %s over plaintext HTTP; place behind HTTPS/SSH tunnel if reachable outside trusted networks", *listen)
+		}
+	}
 	log.Printf("Connaio listening for the command line on %s, its access token in %s", *listen, filepath.Join(*dataDir, "web-token"))
 	return app.Run()
 }

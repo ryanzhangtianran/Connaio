@@ -40,7 +40,7 @@ func newServices(dataDir string) (*services, error) {
 		sysProxy: &SystemProxyService{core: svc.core, settings: settings, proxied: profiles.vpnSubnets, enabled: settings.Get().SystemProxy && !headless}, // known before the menu is built; applied by the guard once the core answers
 		enhanced: enhanced,
 		devices:  &DeviceService{core: svc, profiles: profiles},
-		settings: &SettingsService{core: svc, settings: settings},
+		settings: &SettingsService{core: svc, profiles: profiles, settings: settings},
 		conf:     settings,
 	}
 	if err := profiles.WriteConfig(); err != nil {

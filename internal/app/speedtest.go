@@ -41,7 +41,7 @@ func (s *ToolService) viaProxy(proxy, rawURL string) (*http.Client, func(), erro
 	}
 	rule := "DOMAIN," + host + "," + proxy
 	if ip := net.ParseIP(host); ip != nil {
-		rule = "IP-CIDR," + host + "/32," + proxy + ",no-resolve"
+		rule = "IP-CIDR," + hostCIDR(ip, host) + "," + proxy + ",no-resolve"
 	}
 	id, err := s.cs.AddTempRule(rule)
 	if err != nil {
@@ -98,7 +98,7 @@ func (s *ToolService) SpeedTest(proxy string) (Speed, error) {
 			break
 		}
 	}
-	secs := time.Since(start).Seconds()
+	secs := max(time.Since(start).Seconds(), 1e-6)
 	return Speed{Bytes: total, Seconds: secs, Mbps: float64(total) * 8 / secs / 1e6}, nil
 }
 
@@ -127,7 +127,7 @@ func (s *ToolService) UploadTest(proxy string) (Speed, error) {
 	if err != nil && n == 0 {
 		return Speed{}, err
 	}
-	secs := time.Since(start).Seconds()
+	secs := max(time.Since(start).Seconds(), 1e-6)
 	return Speed{Bytes: n, Seconds: secs, Mbps: float64(n) * 8 / secs / 1e6}, nil
 }
 

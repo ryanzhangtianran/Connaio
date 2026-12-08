@@ -5,7 +5,7 @@ includes:
 
 tasks:
   build:
-    summary: Builds Connaio and connaio-core for macOS 12+ on Apple silicon
+    summary: Builds Connaio and connaio-core for macOS 15+ on Apple silicon
     deps:
       - task: common:go:mod:tidy
       - task: common:build:frontend
@@ -28,9 +28,9 @@ tasks:
       GOOS: darwin
       CGO_ENABLED: 1
       GOARCH: '{{.ARCH | default ARCH}}'
-      CGO_CFLAGS: "-mmacosx-version-min=12.0"
-      CGO_LDFLAGS: "-mmacosx-version-min=12.0"
-      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      CGO_CFLAGS: "-mmacosx-version-min=15.0"
+      CGO_LDFLAGS: "-mmacosx-version-min=15.0"
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
 
   package:
     summary: Packages the application into a `.app` bundle

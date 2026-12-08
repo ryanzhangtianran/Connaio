@@ -178,7 +178,10 @@ func (s *EnhancedService) useDaemon() error {
 			return errors.Join(err, serr)
 		}
 		bin, berr := core.Binary()
-		if rerr := errors.Join(berr, daemon.Restart(bin)); rerr != nil {
+		if berr != nil {
+			return errors.Join(err, berr)
+		}
+		if rerr := daemon.Restart(bin); rerr != nil {
 			return errors.Join(err, rerr)
 		}
 		s.core.Stop()

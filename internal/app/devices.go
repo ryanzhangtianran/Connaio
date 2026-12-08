@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"net/http"
@@ -132,11 +133,30 @@ func (s *DeviceService) Devices() ([]Device, error) {
 		d.Name = s.name(d.IP)
 		devices = append(devices, *d)
 	}
-	slices.SortFunc(devices, func(a, b Device) int { return int((b.Upload + b.Download) - (a.Upload + a.Download)) })
+	slices.SortFunc(devices, func(a, b Device) int { return cmp.Compare(b.Upload+b.Download, a.Upload+a.Download) })
 	return devices, nil
 }
 
-// attachPolicies fills each device's policy from SRC-IP-CIDR <ip>/32 rules; a pinned device with
+// hostCIDR turns an IP address into its single-host CIDR (/32 for IPv4, /128 for IPv6).
+func hostCIDR(ip net.IP, raw string) string {
+	if ip.To4() != nil {
+		return raw + "/32"
+	}
+	return raw + "/128"
+}
+
+// trimHostCIDR strips a single-host /32 or /128 suffix, returning the IP and true if matched.
+func trimHostCIDR(s string) (string, bool) {
+	if ip, ok := strings.CutSuffix(s, "/32"); ok {
+		return ip, true
+	}
+	if ip, ok := strings.CutSuffix(s, "/128"); ok {
+		return ip, true
+	}
+	return "", false
+}
+
+// attachPolicies fills each device's policy from SRC-IP-CIDR host rules; a pinned device with
 // no live connection is still listed so its policy can be removed.
 func (s *DeviceService) attachPolicies(byIP map[string]*Device) error {
 	device := func(ip string) *Device {
@@ -151,9 +171,11 @@ func (s *DeviceService) attachPolicies(byIP map[string]*Device) error {
 	}
 	for _, rule := range items.Rules {
 		parts := strings.Split(rule, ",")
-		if len(parts) >= 3 && parts[0] == "SRC-IP-CIDR" && strings.HasSuffix(parts[1], "/32") {
-			d := device(strings.TrimSuffix(parts[1], "/32"))
-			d.Policy, d.Rule = parts[2], rule
+		if len(parts) >= 3 && parts[0] == "SRC-IP-CIDR" {
+			if ip, ok := trimHostCIDR(parts[1]); ok {
+				d := device(ip)
+				d.Policy, d.Rule = parts[2], rule
+			}
 		}
 	}
 	temp, err := s.core.TempRules()
@@ -161,9 +183,11 @@ func (s *DeviceService) attachPolicies(byIP map[string]*Device) error {
 		return err
 	}
 	for _, r := range temp { // temporary rules match first, so they win
-		if r.Type == "SrcIPCIDR" && strings.HasSuffix(r.Payload, "/32") {
-			d := device(strings.TrimSuffix(r.Payload, "/32"))
-			d.Policy, d.Temporary, d.RuleID = r.Proxy, true, r.ID
+		if r.Type == "SrcIPCIDR" {
+			if ip, ok := trimHostCIDR(r.Payload); ok {
+				d := device(ip)
+				d.Policy, d.Temporary, d.RuleID = r.Proxy, true, r.ID
+			}
 		}
 	}
 	return nil
@@ -171,13 +195,14 @@ func (s *DeviceService) attachPolicies(byIP map[string]*Device) error {
 
 // SetPolicy pins ip to policy with a temporary or permanent SRC-IP-CIDR rule, replacing an earlier pin.
 func (s *DeviceService) SetPolicy(ip, policy string, permanent bool) error {
-	if net.ParseIP(ip) == nil {
+	parsed := net.ParseIP(ip)
+	if parsed == nil {
 		return &net.ParseError{Type: "IP address", Text: ip}
 	}
 	if err := s.ClearPolicy(ip); err != nil {
 		return err
 	}
-	rule := "SRC-IP-CIDR," + ip + "/32," + policy
+	rule := "SRC-IP-CIDR," + hostCIDR(parsed, ip) + "," + policy
 	if permanent {
 		return s.profiles.AddRule(rule)
 	}

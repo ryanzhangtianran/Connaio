@@ -219,9 +219,15 @@ tarball=${CONNAIO_TARBALL:-}
 if [ -z "$tarball" ]; then
   doing 查询 "最新版本"
   tag=$(curl -fsSL "$site/latest" | tr -d '[:space:]')
-  case "$tag" in v*) ;; *) fail "无法获取最新版本" ;; esac
+  case "$tag" in
+    v[0-9]*.[0-9]*.[0-9]*)
+      case "$tag" in */* | *..* | *[!A-Za-z0-9._-]*) fail "版本号格式无效：$tag" ;; esac
+      ;;
+    *) fail "无法获取最新版本" ;;
+  esac
   doing 下载 "Connaio ${tag#v}（linux-$arch）"
-  url="$site/$tag/Connaio-${tag#v}-linux-$arch.tar.gz"
+  asset="Connaio-${tag#v}-linux-$arch.tar.gz"
+  url="$site/$tag/$asset"
   if [ -n "$on" ]; then
     # the progress in the box, on the step's line: curl's own bar can't be drawn in it, and would sit
     # on the screen's last line, apart from the step; read from what curl prints, every half second
@@ -242,6 +248,27 @@ if [ -z "$tarball" ]; then
   else
     curl -fL --progress-bar -o "$tmp/connaio.tar.gz" "$url" || fail "下载失败"
   fi
+  if [ "${CONNAIO_SKIP_VERIFY:-0}" != 1 ]; then
+    doing 校验 "SHA-256"
+    want=$(curl -fsSL "$url.sha256" 2>/dev/null | awk '{print $1}' | tr -d '[:space:]' || true)
+    if [ -z "$want" ]; then
+      want=$(curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/ryanzhangtianran/Connaio/releases/tags/$tag" 2>/dev/null \
+        | tr '\n' ' ' | sed -n "s/.*\"name\"[[:space:]]*:[[:space:]]*\"$asset\"[^}]*\"digest\"[[:space:]]*:[[:space:]]*\"sha256:\\([0-9a-fA-F]\\{64\\}\\)\".*/\\1/p" | head -n 1 || true)
+    fi
+    case "$want" in
+      [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]*)
+        if command -v sha256sum >/dev/null 2>&1; then
+          got=$(sha256sum "$tmp/connaio.tar.gz" | awk '{print $1}')
+        elif command -v shasum >/dev/null 2>&1; then
+          got=$(shasum -a 256 "$tmp/connaio.tar.gz" | awk '{print $1}')
+        else
+          fail "缺少 sha256sum / shasum，无法校验安装包（设置 CONNAIO_SKIP_VERIFY=1 可跳过）"
+        fi
+        [ "$(printf %s "$got" | tr 'A-Z' 'a-z')" = "$(printf %s "$want" | tr 'A-Z' 'a-z')" ] || fail "安装包 SHA-256 校验失败（实际 $got，预期 $want）"
+        ;;
+      *) fail "无法获取安装包 SHA-256 校验值（设置 CONNAIO_SKIP_VERIFY=1 可跳过）" ;;
+    esac
+  fi
   say "$G" ✓ 下载 "Connaio ${tag#v}（linux-$arch）"
   tarball=$tmp/connaio.tar.gz
 fi
@@ -261,9 +288,13 @@ if [ -n "$systemd" ]; then
   $sc stop connaio 2>/dev/null || true
 elif [ -n "$root" ] && [ -x /etc/init.d/connaio ]; then
   /etc/init.d/connaio stop >/dev/null
-elif [ -z "$root" ] && [ -n "$(pids)" ]; then
-  kill $(pids)
-  sleep 1
+elif [ -z "$root" ]; then
+  running=$(pids)
+  if [ -n "$running" ]; then
+    kill $running 2>/dev/null || true
+    i=0
+    while [ -n "$(pids)" ] && [ $i -lt 25 ]; do sleep 0.2; i=$((i + 1)); done
+  fi
 fi
 mkdir -p "$dir" "$data"
 chmod 700 "$data"
@@ -271,14 +302,17 @@ tar -xzf "$tarball" -C "$dir" || fail "解压失败：$tarball"
 say "$G" ✓ 安装 "$(printf %s "$dir" | sed "s|^$HOME/|~/|")"
 # connaio enable|disable export or unset the proxy variables in the shell itself, which a program
 # can't: a function, so the shell evals what they print
-shfn='connaio() { case "$1" in enable | disable) eval "$(command connaio "$@")" ;; *) command connaio "$@" ;; esac; }'
+shfn='connaio() { case "${1:-}" in enable | disable) _connaio_out=$(command connaio "$@") || return $?; eval "$_connaio_out"; unset _connaio_out ;; *) command connaio "$@" ;; esac; }'
 if [ -n "$root" ]; then
   # a desktop install's /usr/bin/connaio is the app with a window: left as the command it is
   # shortcut: profile.d is read by login shells only (as over ssh); a non-login bash reads ~/.bashrc
-  [ -e /usr/bin/connaio ] || { mkdir -p /usr/local/bin && ln -sf "$dir/connaio" /usr/local/bin/connaio && echo "$shfn" >/etc/profile.d/connaio.sh; }
+  [ -e /usr/bin/connaio ] || { mkdir -p /usr/local/bin /etc/profile.d && ln -sf "$dir/connaio" /usr/local/bin/connaio && echo "$shfn" >/etc/profile.d/connaio.sh; }
 else
   mkdir -p "$HOME/.local/bin" && ln -sf "$dir/connaio" "$HOME/.local/bin/connaio"
-  grep -qF "$shfn" "$HOME/.bashrc" 2>/dev/null || printf '\n# Connaio: connaio enable|disable\n%s\n' "$shfn" >>"$HOME/.bashrc"
+  grep -qF 'connaio() {' "$HOME/.bashrc" 2>/dev/null || printf '\n# Connaio: connaio enable|disable\n%s\n' "$shfn" >>"$HOME/.bashrc"
+  if [ -f "$HOME/.zshrc" ]; then
+    grep -qF 'connaio() {' "$HOME/.zshrc" 2>/dev/null || printf '\n# Connaio: connaio enable|disable\n%s\n' "$shfn" >>"$HOME/.zshrc"
+  fi
 fi
 
 # the listen address: the one given, else the one kept; this machine only
@@ -350,8 +384,13 @@ fi
 # the first install, run on a terminal: a subscription asked for, so it starts with a profile in use
 # (curl | sh reads the script on stdin: answers come from /dev/tty, and CI has none)
 # (the token is written before the service answers: asked until it does, else a reinstall would ask too)
+case "$host" in
+  "" | 0.0.0.0) cli_addr="127.0.0.1:$port" ;;
+  "[::]") cli_addr="[::1]:$port" ;;
+  *) cli_addr="$listen" ;;
+esac
 i=0
-until profiles=$("$dir/connaio" profiles --data-dir "$data" 2>/dev/null); do
+until profiles=$("$dir/connaio" profiles --addr "$cli_addr" --data-dir "$data" 2>/dev/null); do
   profiles=unknown
   [ $i -lt 30 ] || break
   sleep 1
@@ -368,12 +407,12 @@ if [ -z "$profiles" ] && (: </dev/tty) 2>/dev/null; then
     name=$answer
     doing 下载 "订阅"
     # no name, no argument: the CLI names it after the host; its output kept off the screen
-    if out=$("$dir/connaio" profile add --data-dir "$data" "$url" ${name:+"$name"} 2>&1); then
+    if out=$("$dir/connaio" profile add --addr "$cli_addr" --data-dir "$data" "$url" ${name:+"$name"} 2>&1); then
       say "$G" ✓ 订阅 "已添加并启用"
       break
     fi
     # stored before the core failed to load it: asking again would add it twice
-    if [ -n "$("$dir/connaio" profiles --data-dir "$data" 2>/dev/null)" ]; then
+    if [ -n "$("$dir/connaio" profiles --addr "$cli_addr" --data-dir "$data" 2>/dev/null)" ]; then
       say "$Y" ! 注意 "订阅已保存，但内核加载配置失败"
       more "请稍后执行 $cli status 查看，或查看日志：$logs"
       break

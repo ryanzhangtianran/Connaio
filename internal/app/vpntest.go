@@ -16,8 +16,11 @@ import (
 // reports whether it got through and which rule and node the core sent it by. The core lists a
 // connection only once its outbound dial succeeded, so that listing is the proof.
 func (s *ToolService) VPNTest(target string) ([]string, error) {
-	host, _, err := net.SplitHostPort(target)
-	if err != nil || host == "" {
+	host, portStr, err := net.SplitHostPort(target)
+	if err != nil || host == "" || portStr == "" || strings.ContainsAny(target, "\r\n \t") {
+		return nil, errors.New("请填 主机:端口，如 10.1.2.3:22")
+	}
+	if p, err := strconv.Atoi(portStr); err != nil || p < 1 || p > 65535 {
 		return nil, errors.New("请填 主机:端口，如 10.1.2.3:22")
 	}
 	port, err := mixedPort(s.cs.core)
@@ -41,11 +44,18 @@ func (s *ToolService) VPNTest(target string) ([]string, error) {
 		return nil, fmt.Errorf("内核拒绝：%s", resp.Status)
 	}
 
-	// The core answers before dialing out; a failed dial just closes our side.
+	// The core answers before dialing out; a failed dial closes our side. Server-speaks-first
+	// protocols (such as SSH sending a banner on :22) yield data with err == nil, so keep reading
+	// until an actual read error or EOF signals disconnect.
 	closed := make(chan struct{})
 	go func() {
-		_, _ = conn.Read(make([]byte, 1))
-		close(closed)
+		defer close(closed)
+		buf := make([]byte, 256)
+		for {
+			if _, err := conn.Read(buf); err != nil {
+				return
+			}
+		}
 	}()
 	local := conn.LocalAddr().(*net.TCPAddr).Port
 	for i := 0; i < 40; i++ {

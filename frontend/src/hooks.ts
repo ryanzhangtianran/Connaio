@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Events } from "@wailsio/runtime";
 
 // on subscribes to an event the Go side declares (application.RegisterEvent), so a misspelt name
@@ -12,6 +12,8 @@ export const on = <K extends keyof Events.CustomEvents>(name: K, cb: (data: Even
 export function usePoll(fn: () => void | Promise<unknown>, ms: number, enabled = true) {
   const latest = useRef(fn);
   latest.current = fn;
+  const interval = useRef(ms);
+  interval.current = ms;
   useEffect(() => {
     if (!enabled) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -19,22 +21,28 @@ export function usePoll(fn: () => void | Promise<unknown>, ms: number, enabled =
     const run = () => {
       if (stopped || document.hidden || inflight) return;
       inflight = true;
-      Promise.resolve(latest.current()).finally(() => { inflight = false; if (!stopped) timer = setTimeout(run, ms); });
+      Promise.resolve()
+        .then(() => latest.current())
+        .catch(() => {})
+        .finally(() => { inflight = false; if (!stopped) timer = setTimeout(run, interval.current); });
     };
     const visible = () => { if (!document.hidden) { clearTimeout(timer); run(); } };
     document.addEventListener("visibilitychange", visible);
     run();
     return () => { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", visible); };
-  }, [ms, enabled]);
+  }, [enabled]);
 }
 
 // useClickAway calls close on any document click while open: menus and popovers that dismiss on
 // a click elsewhere; the opener stops its own click's propagation.
 export function useClickAway(open: boolean, close: () => void) {
+  const latest = useRef(close);
+  latest.current = close;
   useEffect(() => {
     if (!open) return;
-    document.addEventListener("click", close);
-    return () => document.removeEventListener("click", close);
+    const onDocClick = () => latest.current();
+    document.addEventListener("click", onDocClick);
+    return () => document.removeEventListener("click", onDocClick);
   }, [open]);
 }
 
@@ -58,8 +66,9 @@ const urls = new Map<string, Promise<string>>();
 export function useCachedURL(key: string | undefined, fetch: (key: string) => Promise<string>) {
   const [src, setSrc] = useState<string>();
   useEffect(() => {
-    if (!key) return;
+    if (!key) { setSrc(undefined); return; }
     let alive = true;
+    setSrc(undefined);
     if (!urls.has(key)) urls.set(key, fetch(key).catch(() => "").then((u) => { if (!u) urls.delete(key); return u; }));
     urls.get(key)!.then((u) => alive && setSrc(u));
     return () => { alive = false; };
@@ -110,27 +119,42 @@ export function useFlip<T extends HTMLElement>() {
 // .whole-rows scroll-snap keeps the rows whole as it scrolls, the cap being whole rows tall. The
 // list wants no bottom padding: the next row would show through it.
 export function useWholeRows<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  const fit = () => {
-    const el = ref.current;
+  const nodeRef = useRef<T | null>(null);
+  const roRef = useRef<ResizeObserver | null>(null);
+  const fit = useCallback(() => {
+    const el = nodeRef.current;
     if (!el) return;
     el.style.maxHeight = "";
     const rows = el.children as HTMLCollectionOf<HTMLElement>;
     if (rows.length < 2) return;
+    const firstTop = rows[0].offsetTop;
+    let pitch = 0;
+    for (let i = 1; i < rows.length; i++) {
+      if (rows[i].offsetTop > firstTop) {
+        pitch = rows[i].offsetTop - firstTop;
+        break;
+      }
+    }
+    if (pitch <= 0) return;
     const s = getComputedStyle(el), pad = parseFloat(s.paddingTop) + parseFloat(s.paddingBottom);
-    const first = rows[0].offsetHeight, pitch = rows[1].offsetTop - rows[0].offsetTop;
+    const first = rows[0].offsetHeight;
+    const totalRows = Math.ceil((rows[rows.length - 1].offsetTop - firstTop) / pitch) + 1;
     const n = Math.max(1, Math.floor((el.clientHeight - pad - first) / pitch) + 1);
-    if (n < rows.length) el.style.maxHeight = `${pad + first + (n - 1) * pitch}px`;
-  };
-  useLayoutEffect(fit); // the rows change with the data
-  useEffect(() => { // and the room with the window
-    const box = ref.current?.parentElement;
-    if (!box) return;
-    const ro = new ResizeObserver(fit);
-    ro.observe(box);
-    return () => ro.disconnect();
+    if (n < totalRows) el.style.maxHeight = `${pad + first + (n - 1) * pitch}px`;
   }, []);
-  return ref;
+  useLayoutEffect(fit); // the rows change with the data
+  useEffect(() => () => { roRef.current?.disconnect(); roRef.current = null; }, []);
+  return useCallback((node: T | null) => {
+    roRef.current?.disconnect();
+    roRef.current = null;
+    nodeRef.current = node;
+    if (node?.parentElement) {
+      const ro = new ResizeObserver(fit);
+      ro.observe(node.parentElement);
+      roRef.current = ro;
+      fit();
+    }
+  }, [fit]);
 }
 
 // anchorPos places a fixed popover beside el, clamped to the viewport and flipping upward near the bottom.

@@ -30,9 +30,15 @@ func appMemory() int64 {
 		}
 	}
 	var total int64
+	seen := map[int]bool{}
 	for queue := []int{os.Getpid()}; len(queue) > 0; queue = queue[1:] {
-		total += residentBytes(queue[0])
-		queue = append(queue, children[queue[0]]...)
+		pid := queue[0]
+		if seen[pid] {
+			continue
+		}
+		seen[pid] = true
+		total += residentBytes(pid)
+		queue = append(queue, children[pid]...)
 	}
 	return total
 }

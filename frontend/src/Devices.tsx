@@ -18,7 +18,10 @@ function PolicyMenu({ device, policies, style, onDone }: { device: Device; polic
       <div className="detail-row"><span>上传 {sizeText(device.upload)}</span><span>下载 {sizeText(device.download)}</span></div>
       <div className="detail-row" style={{ alignItems: "center" }}>
         <span>策略</span>
-        <select value={policy} onChange={(e) => setPolicy(e.target.value)}>{policies.map((p) => <option key={p}>{p}</option>)}</select>
+        <select value={policy} onChange={(e) => setPolicy(e.target.value)}>
+          {policy && !policies.includes(policy) && <option value={policy}>{policy}</option>}
+          {policies.map((p) => <option key={p}>{p}</option>)}
+        </select>
       </div>
       <div className="detail-row" style={{ alignItems: "center" }}>
         <span>有效期</span>
@@ -37,10 +40,10 @@ export default function Devices({ status }: { status: Status }) {
   const [policies, setPolicies] = useState<string[]>([]);
   const [open, setOpen] = useState<{ ip: string; style: React.CSSProperties } | null>(null);
 
-  const load = useCallback(() => {
-    DeviceService.Lan().then(setLan);
-    DeviceService.Devices().then((d) => setDevices(d ?? []));
-  }, []);
+  const load = useCallback(() => Promise.all([
+    DeviceService.Lan().then(setLan),
+    DeviceService.Devices().then((d) => setDevices(d ?? [])),
+  ]), []);
 
   usePoll(load, 2000, status.running);
   useEffect(() => { if (status.running) CoreService.Policies().then((p) => setPolicies(p ?? [])); }, [status.running]);
@@ -90,7 +93,7 @@ export default function Devices({ status }: { status: Status }) {
       </section>
 
       {open && openDevice && (
-        <PolicyMenu device={openDevice} policies={policies} style={open.style} onDone={() => { setOpen(null); load(); }} />
+        <PolicyMenu key={openDevice.ip} device={openDevice} policies={policies} style={open.style} onDone={() => { setOpen(null); load(); }} />
       )}
     </div>
   );

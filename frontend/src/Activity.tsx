@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CoreService, DeviceService, EnhancedService, SettingsService, SystemProxyService, ToolService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import type { Activity as ActivityData, DiagSection, Group, IPInfo, LanInfo, Latency, Memory, RepairItem, Service, Status, Usage } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import { delayClass, nodesOf } from "./Proxies";
@@ -149,13 +149,22 @@ function StatusCard({ activity, mode, setMode, latency }: { activity: ActivityDa
   const [info, setInfo] = useState<IPInfo | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const seqRef = useRef(0);
+  const policyRef = useRef(policy);
+  policyRef.current = policy;
   useEffect(() => { CoreService.Groups().then((g) => setNames(["DIRECT", ...nodesOf(g ?? []).map((n) => n.name)])); }, []);
-  const check = (fresh: boolean) => {
-    if (fresh) invalidateExitIP(policy);
+  const check = useCallback((p: string, fresh: boolean) => {
+    if (fresh) invalidateExitIP(p);
+    const id = ++seqRef.current;
     setBusy(true); setError(""); setInfo(null);
-    (policy === RULES ? CoreService.ExternalInfo() : exitIP(policy)).then(setInfo).catch((e) => setError(errText(e, "查询失败"))).finally(() => setBusy(false));
-  };
-  useEffect(() => check(false), [policy, activity?.mode]); // the rules' exit moves with the mode
+    (p === RULES ? CoreService.ExternalInfo() : exitIP(p))
+      .then((res) => { if (seqRef.current === id) setInfo(res); })
+      .catch((e) => { if (seqRef.current === id) setError(errText(e, "查询失败")); })
+      .finally(() => { if (seqRef.current === id) setBusy(false); });
+  }, []);
+  useEffect(() => { check(policy, false); }, [policy, check]);
+  const modeVal = activity?.mode;
+  useEffect(() => { if (policyRef.current === RULES && modeVal) check(RULES, false); }, [modeVal, check]); // the rules' exit moves with the mode
   const paused = mode === "direct";
   const toggle = () => { if (paused) setMode(resumeMode); else { resumeMode = mode || "rule"; setMode("direct"); } };
   const lat = latency && [latency.router && `路由 ${latency.router} ms`, latency.dns && `DNS ${latency.dns} ms`, latency.proxy && `${latency.group} ${latency.proxy} ms`].filter(Boolean).join(" · ");
@@ -173,7 +182,7 @@ function StatusCard({ activity, mode, setMode, latency }: { activity: ActivityDa
               : info && <span className="chip" title={fullPlace(info)}>{flag(info.code)} {place(info)}</span>}
             {/* the exit's route, which picks it: the rules (the mode's name), DIRECT or a node */}
             <Picker className="chip accent" value={policy} options={[RULES, ...names]} onChange={setPolicy} label={policy === RULES ? modes[mode] ?? RULES : `经 ${policy}`} />
-            <IconButton icon="refresh" title="重新查询" onClick={() => check(true)} disabled={busy} spin={busy} />
+            <IconButton icon="refresh" title="重新查询" onClick={() => check(policy, true)} disabled={busy} spin={busy} />
           </div>
         </div>
         <button className={`hero-btn ${paused ? "paused" : ""}`} onClick={toggle} title={paused ? "恢复代理" : "暂停代理，全部直连"}>
@@ -298,7 +307,7 @@ function ServicesCard({ measure }: { measure: () => void }) {
           </div>
         ))}
       </div>
-      {editing && <SitesSheet onClose={(saved) => { setEditing(false); if (saved) { setList([]); setBlank(0); SettingsService.Sites().then((s) => setList((s ?? []).map((x) => ({ ...x, ms: 0 })))); load(); } }} />}
+      {editing && <SitesSheet onClose={(saved) => { setEditing(false); if (saved) { setList([]); setBlank(0); SettingsService.Sites().then((s) => setList((s ?? []).map((x) => ({ ...x, ms: 0 })))).finally(load); } }} />}
     </div>
   );
 }
@@ -408,7 +417,7 @@ function BarChart({ values, now, labels, tip }: { values: number[]; now: number;
           </div>
         ))}
       </div>
-      <div className="hours-axis">{labels.map(([i, l]) => <span key={i} style={{ left: `${(i / values.length) * 100}%` }}>{l}</span>)}</div>
+      <div className="hours-axis">{values.length > 0 && labels.map(([i, l]) => <span key={i} style={{ left: `${(i / values.length) * 100}%` }}>{l}</span>)}</div>
     </div>
   );
 }
@@ -484,8 +493,10 @@ function ListCard({ activity, go }: { activity: ActivityData | null; go: (page: 
 function NodeFlag({ node, fallback }: { node: string; fallback: string }) {
   const [code, setCode] = useState("");
   useEffect(() => {
+    let alive = true;
     setCode("");
-    if (node && node !== "REJECT") exitIP(node).then((i) => setCode(i.code)).catch(() => {});
+    if (node && node !== "REJECT") exitIP(node).then((i) => { if (alive) setCode(i.code); }).catch(() => {});
+    return () => { alive = false; };
   }, [node]);
   return code ? <span className="mono flag" title={code}>{flag(code)}</span> : <span className="mono">{fallback}</span>;
 }
@@ -531,16 +542,27 @@ function HealthCard() {
   const [diagnosing, setDiagnosing] = useState(false);
   const load = () => ToolService.RepairChecks().then((r) => setItems(r ?? []));
   useEffect(() => { load(); }, []);
-  const fix = (id: string) => {
+  const fixOne = async (id: string) => {
     setBusy(id);
-    ToolService.Repair(id).then((m) => setNotes((n) => ({ ...n, [id]: m }))).catch((e) => setNotes((n) => ({ ...n, [id]: errText(e, "失败，详情见事件") }))).finally(() => { setBusy(""); load(); });
+    try {
+      const m = await ToolService.Repair(id);
+      setNotes((n) => ({ ...n, [id]: m }));
+    } catch (e) {
+      setNotes((n) => ({ ...n, [id]: errText(e, "失败，详情见事件") }));
+    }
+  };
+  const fix = (id: string) => { fixOne(id).finally(() => { setBusy(""); load(); }); };
+  const fixAll = async (ids: string[]) => {
+    for (const id of ids) await fixOne(id);
+    setBusy("");
+    load();
   };
   const found = items.filter((i) => i.found);
   const isCheck = (i: RepairItem) => ["proxy", "orphan", "tun"].includes(i.id); // a check, as opposed to a reset
   return (
     <div className="card health-card small-card" style={{ gridArea: "health" }}>
       <Head icon="wrench" title={<>网络健康{items.length > 0 && <span className={`chip ${found.length ? "bad" : "good"}`}>{found.length ? `${found.length} 个问题` : "未发现问题"}</span>}</>}>
-        {found.length > 0 && <button className="link-btn" disabled={!!busy} onClick={() => found.forEach((i) => fix(i.id))}>全部修复</button>}
+        {found.length > 0 && <button className="link-btn" disabled={!!busy} onClick={() => void fixAll(found.map((i) => i.id))}>全部修复</button>}
         <IconButton icon="refresh" title="重新检查" onClick={load} disabled={!!busy} />
         <button className="btn small-btn" onClick={() => setDiagnosing(true)}>诊断</button>
       </Head>

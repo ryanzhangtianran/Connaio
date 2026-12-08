@@ -6,9 +6,9 @@ vars:
   BIN_DIR: "bin"
   # connaio-core, a submodule, built into the app bundle next to the GUI binary
   CORE_DIR: '{{.CORE_DIR | default "connaio-core"}}'
-  # the app's version is its latest git tag
+  # the app's version is its tag (preferring GITHUB_REF_NAME on tag builds over git describe)
   VERSION:
-    sh: git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' | grep . || echo 0.0.0
+    sh: 'if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then echo "${GITHUB_REF_NAME#v}"; else git describe --tags --abbrev=0 2>/dev/null | sed "s/^v//" | grep . || echo 0.0.0; fi'
   # the version less a test build's suffix (1.0.0 of 1.0.0-rc.1): Windows' version fields take numbers only
   VERSION_NUM: '{{splitList "-" .VERSION | first}}'
   # the mihomo release connaio-core is based on (common:build:core adds its commit on macOS): a v tag,

@@ -614,6 +614,9 @@ func (l *ledger) totals(now time.Time) (today, month Split) {
 	defer l.mu.Unlock()
 	prefix := now.Format("2006-01-")
 	for day, d := range l.days {
+		if d == nil {
+			continue
+		}
 		if strings.HasPrefix(day, prefix) {
 			month.Direct += d.Direct
 			month.Proxy += d.Proxy
@@ -717,7 +720,7 @@ func (l *ledger) save() error {
 		month = max(month, day[:min(len(day), 8)])
 	}
 	for day, d := range l.days {
-		if day < cutoff {
+		if d == nil || day < cutoff {
 			delete(l.days, day)
 			continue
 		}
@@ -739,7 +742,7 @@ func (l *ledger) save() error {
 	if err != nil {
 		return err
 	}
-	if err := profile.WriteAtomic(l.path, b, 0o644); err != nil {
+	if err := profile.WriteAtomic(l.path, b, 0o600); err != nil {
 		l.mu.Lock()
 		l.dirty = true // tried again at the next save, and at shutdown
 		l.mu.Unlock()

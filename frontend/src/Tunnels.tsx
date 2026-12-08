@@ -107,7 +107,7 @@ export default function Tunnels({ status }: { status: Status }) {
   const last = useRef({ at: 0, bytes: new Map<string, [number, number]>() });
   const [rates, setRates] = useState(new Map<string, [number, number]>());
   useEffect(() => {
-    const now = Date.now(), secs = (now - last.current.at) / 1000;
+    const now = Date.now(), secs = Math.max((now - last.current.at) / 1000, 0.001);
     const bytes = new Map<string, [number, number]>(), next = new Map<string, [number, number]>();
     for (const c of conns) {
       if (!c.tunnel) continue;

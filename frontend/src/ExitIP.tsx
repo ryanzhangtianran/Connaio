@@ -25,8 +25,14 @@ export function ExitCell({ policy }: { policy: string }) {
   const [text, setText] = useState("查询出口…");
   const [full, setFull] = useState("");
   useEffect(() => {
+    let alive = true;
+    setFull("");
     if (policy === "REJECT") { setText("拒绝"); return; }
-    exitIP(policy).then((i) => { setText(`${flag(i.code)} ${i.ip} · ${place(i)}`); setFull(`${i.ip} · ${fullPlace(i)} · ${i.isp}`); }).catch(() => setText("出口查询失败"));
+    setText("查询出口…");
+    exitIP(policy)
+      .then((i) => { if (!alive) return; setText(`${flag(i.code)} ${i.ip} · ${place(i)}`); setFull(`${i.ip} · ${fullPlace(i)} · ${i.isp}`); })
+      .catch(() => { if (alive) setText("出口查询失败"); });
+    return () => { alive = false; };
   }, [policy]);
   return <span className="selectable" title={full}>{text}</span>;
 }

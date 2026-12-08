@@ -46,24 +46,46 @@ func Changes(ctx context.Context) <-chan struct{} {
 		unix.Close(kq)
 		return nil
 	}
+	// Register a user event so ctx cancellation wakes Kevent without closing kq from another goroutine.
+	stopEv := unix.Kevent_t{Ident: 1, Filter: unix.EVFILT_USER, Flags: unix.EV_ADD | unix.EV_CLEAR}
+	if _, err := unix.Kevent(kq, []unix.Kevent_t{stopEv}, nil, nil); err != nil {
+		unix.Close(dir)
+		unix.Close(kq)
+		return nil
+	}
 	watchFile()
 	changed := make(chan struct{}, 1)
+	done := make(chan struct{})
 	go func() {
-		<-ctx.Done()
-		unix.Close(kq) // ends the wait below
+		select {
+		case <-ctx.Done():
+			wake := unix.Kevent_t{Ident: 1, Filter: unix.EVFILT_USER, Fflags: unix.NOTE_TRIGGER}
+			_, _ = unix.Kevent(kq, []unix.Kevent_t{wake}, nil, nil)
+		case <-done:
+		}
 	}()
 	go func() {
+		defer close(done)
+		defer unix.Close(kq)
 		defer unix.Close(dir)
+		defer func() {
+			if file >= 0 {
+				unix.Close(file)
+			}
+		}()
 		events := make([]unix.Kevent_t, 4)
 		for {
-			if _, err := unix.Kevent(kq, nil, events, nil); err != nil {
+			n, err := unix.Kevent(kq, nil, events, nil)
+			if err != nil {
 				if err == unix.EINTR {
 					continue
 				}
-				if file >= 0 {
-					unix.Close(file)
-				}
 				return
+			}
+			for i := 0; i < n; i++ {
+				if events[i].Filter == unix.EVFILT_USER {
+					return
+				}
 			}
 			watchFile()
 			select {

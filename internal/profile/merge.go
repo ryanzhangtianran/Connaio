@@ -31,7 +31,7 @@ func emptyProfile() map[string]any {
 
 // controlKeys are dropped from profiles: the GUI reaches the core over its own Unix socket.
 var controlKeys = []string{"external-controller", "external-controller-tls", "external-controller-unix",
-	"external-controller-pipe", "external-controller-cors", "secret", "external-ui", "external-ui-url", "external-ui-name"}
+	"external-controller-pipe", "external-controller-cors", "external-doh-server", "secret", "external-ui", "external-ui-url", "external-ui-name"}
 
 // Build returns the config for the core: app defaults, then the current profile, then the override.
 // enhanced is the GUI's enhanced-mode switch: TUN capture needs the root daemon.
@@ -61,27 +61,58 @@ func (s *Store) BuildFor(id string, enhanced bool) ([]byte, error) {
 	return yaml.Marshal(cfg)
 }
 
-// ApplyBuilt persists edits made directly to the merged YAML returned by BuildFor.
+// EditableFor returns the YAML shown in the unified config editor for profile id.
+// For the active profile (or when id is empty), it returns the merged config without runtime-only
+// transformations (awaitLogin reject stand-ins and synthetic TUNNEL-DIRECT entries) so editing never
+// corrupts VPN definitions or bakes synthetic entries into override.yaml.
+// For a non-active profile, it returns that profile's own YAML without mixing in global override.yaml,
+// preventing private override credentials from leaking into another profile on save.
+func (s *Store) EditableFor(id string, enhanced bool) ([]byte, error) {
+	s.mu.Lock()
+	current := s.index.Current
+	s.mu.Unlock()
+	if id != "" && id != current {
+		raw, err := s.Content(id)
+		if err != nil {
+			return nil, err
+		}
+		if f, err := Format(raw); err == nil {
+			return []byte(f), nil
+		}
+		return []byte(raw), nil
+	}
+	cfg, err := s.mergedFor(id, enhanced)
+	if err != nil {
+		return nil, err
+	}
+	stripLoginMarks(cfg)
+	if tunnels, ok := cfg["reverse-tunnels"].([]any); ok {
+		cfg["reverse-tunnels"] = slices.DeleteFunc(slices.Clone(tunnels), func(t any) bool { m, _ := t.(map[string]any); return m["type"] != "wireguard" })
+	}
+	return yaml.Marshal(cfg)
+}
+
+func stripLoginMarks(cfg map[string]any) {
+	proxies, _ := cfg["proxies"].([]any)
+	for _, x := range proxies {
+		if p, ok := x.(map[string]any); ok {
+			delete(p, LoginKey)
+		}
+	}
+}
+
+// ApplyBuilt persists edits made directly to the YAML returned by EditableFor (or BuildFor).
 // For the active profile (or when id is empty), only keys that changed relative to the current
 // merged config are written into the override so untouched GUI overrides (VPNs, tunnels, enhanced
-// processes, etc.) stay intact across subscription updates. For a non-active profile, only changed
-// keys are patched onto that profile's own YAML.
+// processes, etc.) stay intact across subscription updates. For a non-active profile, edits are
+// written directly to that profile's own YAML without touching global override.yaml.
 func (s *Store) ApplyBuilt(id string, enhanced bool, content string) error {
 	nextCfg, err := parseMap([]byte(content))
 	if err != nil {
 		return fmt.Errorf("配置无效: %w", err)
 	}
-	prevBytes, err := s.BuildFor(id, enhanced)
-	if err != nil {
-		return err
-	}
-	prevCfg, err := parseMap(prevBytes)
-	if err != nil {
-		return err
-	}
-	if reflect.DeepEqual(prevCfg, nextCfg) {
-		return nil
-	}
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
 	s.mu.Lock()
 	current := s.index.Current
 	s.mu.Unlock()
@@ -94,12 +125,38 @@ func (s *Store) ApplyBuilt(id string, enhanced bool, content string) error {
 		if err != nil {
 			return err
 		}
-		patchDiff(rawCfg, prevCfg, nextCfg, false)
-		b, err := yaml.Marshal(rawCfg)
+		if reflect.DeepEqual(rawCfg, nextCfg) {
+			return nil
+		}
+		b, err := yaml.Marshal(nextCfg)
 		if err != nil {
 			return err
 		}
-		return s.SetContent(id, string(b))
+		return s.setContentLocked(id, string(b))
+	}
+	prevCfg, err := s.mergedFor(id, enhanced)
+	if err != nil {
+		return err
+	}
+	stripLoginMarks(prevCfg)
+	if tunnels, ok := prevCfg["reverse-tunnels"].([]any); ok {
+		prevCfg["reverse-tunnels"] = slices.DeleteFunc(slices.Clone(tunnels), func(t any) bool { m, _ := t.(map[string]any); return m["type"] != "wireguard" })
+	}
+	// round-trip through YAML so map/int types match parseMap(content)
+	prevBytes, err := yaml.Marshal(prevCfg)
+	if err != nil {
+		return err
+	}
+	prevCfg, err = parseMap(prevBytes)
+	if err != nil {
+		return err
+	}
+	if reflect.DeepEqual(prevCfg, nextCfg) {
+		return nil
+	}
+	baseCfg, err := s.baseFor(id, enhanced)
+	if err != nil {
+		return err
 	}
 	ovText, err := s.Override()
 	if err != nil {
@@ -111,15 +168,15 @@ func (s *Store) ApplyBuilt(id string, enhanced bool, content string) error {
 			return fmt.Errorf("覆写无效: %w", err)
 		}
 	}
-	patchDiff(ov, prevCfg, nextCfg, true)
+	patchDiff(ov, prevCfg, nextCfg, baseCfg, true)
 	if len(ov) == 0 {
-		return s.SetOverride("")
+		return s.setOverrideLocked("")
 	}
 	b, err := yaml.Marshal(ov)
 	if err != nil {
 		return err
 	}
-	return s.SetOverride(string(b))
+	return s.setOverrideLocked(string(b))
 }
 
 var listOverrideHelpers = map[string][]string{
@@ -131,7 +188,9 @@ var listOverrideHelpers = map[string][]string{
 // patchDiff applies only the differences between prev and next onto dst.
 // When isOverride is true, editing a merged list (rules/proxies/proxy-groups) clears its
 // prepend/append/patch/remove helpers so the merged output matches next verbatim.
-func patchDiff(dst, prev, next map[string]any, isOverride bool) {
+// Deleting a key that comes from base (profile or appDefaults) writes an explicit null in dst so
+// Merge drops it instead of silently reverting on reload.
+func patchDiff(dst, prev, next, base map[string]any, isOverride bool) {
 	for k, nv := range next {
 		pv, existed := prev[k]
 		if existed && reflect.DeepEqual(pv, nv) {
@@ -148,7 +207,8 @@ func patchDiff(dst, prev, next map[string]any, isOverride bool) {
 				if !ok {
 					dm = map[string]any{}
 				}
-				patchDiff(dm, pm, nm, false)
+				bm, _ := base[k].(map[string]any)
+				patchDiff(dm, pm, nm, bm, false)
 				if len(dm) > 0 {
 					dst[k] = dm
 				} else {
@@ -168,7 +228,11 @@ func patchDiff(dst, prev, next map[string]any, isOverride bool) {
 				delete(dst, h)
 			}
 		}
-		delete(dst, k)
+		if _, inBase := base[k]; inBase {
+			dst[k] = nil
+		} else {
+			delete(dst, k)
+		}
 	}
 }
 
@@ -230,6 +294,37 @@ func (s *Store) merged(enhanced bool) (map[string]any, error) {
 }
 
 func (s *Store) mergedFor(id string, enhanced bool) (map[string]any, error) {
+	profile, err := s.loadProfileMap(id)
+	if err != nil {
+		return nil, err
+	}
+	markLogin(profile)
+	override := map[string]any{}
+	if text, err := s.Override(); err != nil {
+		return nil, err
+	} else if text != "" {
+		if override, err = parseMap([]byte(text)); err != nil {
+			return nil, fmt.Errorf("覆写无效: %w", err)
+		}
+	}
+	cfg := Merge(profile, override)
+	Capture(cfg, enhanced)
+	return cfg, nil
+}
+
+// baseFor returns defaults + profile + Capture (without override.yaml), so ApplyBuilt knows whether
+// deleting a key requires an explicit null tombstone in override.yaml.
+func (s *Store) baseFor(id string, enhanced bool) (map[string]any, error) {
+	profile, err := s.loadProfileMap(id)
+	if err != nil {
+		return nil, err
+	}
+	cfg := Merge(profile, map[string]any{})
+	Capture(cfg, enhanced)
+	return cfg, nil
+}
+
+func (s *Store) loadProfileMap(id string) (map[string]any, error) {
 	s.mu.Lock()
 	target := id
 	if target == "" {
@@ -254,24 +349,16 @@ func (s *Store) mergedFor(id string, enhanced bool) (map[string]any, error) {
 	}
 	// a subscription's provider sets no reverse tunnel (which would open this machine's services on
 	// its server) nor capture: those are the user's, in the override or a local profile. Nor does it
-	// open ports beyond this machine: an allow-lan or listener there would be an open proxy
+	// open ports beyond this machine or alter host firewall rules.
 	if remote {
-		for _, k := range append(slices.Clone(connaioKeys), "allow-lan", "bind-address", "listeners", "tunnels") {
+		for _, k := range append(slices.Clone(connaioKeys), "allow-lan", "bind-address", "listeners", "tunnels", "tuic-server", "iptables") {
 			delete(profile, k)
 		}
-	}
-	markLogin(profile)
-	override := map[string]any{}
-	if text, err := s.Override(); err != nil {
-		return nil, err
-	} else if text != "" {
-		if override, err = parseMap([]byte(text)); err != nil {
-			return nil, fmt.Errorf("覆写无效: %w", err)
+		if dns, ok := profile["dns"].(map[string]any); ok {
+			delete(dns, "listen")
 		}
 	}
-	cfg := Merge(profile, override)
-	Capture(cfg, enhanced)
-	return cfg, nil
+	return profile, nil
 }
 
 // tunDNS is used when TUN hijacks DNS and the profile brings no DNS section of its own.
@@ -314,7 +401,13 @@ func Capture(cfg map[string]any, enhanced bool) {
 	dns = cfg["dns"].(map[string]any)
 	if m, _ := dns["fake-ip-filter-mode"].(string); m == "" || m == "blacklist" { // whitelist and rule modes list what does get a fake IP
 		filter, _ := dns["fake-ip-filter"].([]any)
-		dns["fake-ip-filter"] = append(slices.Clone(filter), connectivityChecks...)
+		out := slices.Clone(filter)
+		for _, c := range connectivityChecks {
+			if !slices.Contains(out, c) {
+				out = append(out, c)
+			}
+		}
+		dns["fake-ip-filter"] = out
 	}
 	if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
 		upstream := upstreamDNS("/run/systemd/resolve/resolv.conf") // none on Windows: the plain resolvers stand in
@@ -420,9 +513,9 @@ func Merge(profile, override map[string]any) map[string]any {
 		}
 		delete(override, key)
 	}
-	cfg = merge(cfg, override)
+	cfg = mergeOverride(cfg, override)
 	for _, key := range []string{"rules", "proxies", "proxy-groups"} {
-		list, _ := cfg[key].([]any)
+		list, existed := cfg[key].([]any)
 		// an override item replaces the profile's of the same name, which the core would refuse twice
 		pre, _ := extend["prepend-"+key].([]any)
 		post, _ := extend["append-"+key].([]any)
@@ -441,6 +534,8 @@ func Merge(profile, override map[string]any) map[string]any {
 		list = append(append(slices.Clone(pre), list...), post...)
 		if len(list) > 0 {
 			cfg[key] = list
+		} else if existed {
+			cfg[key] = []any{}
 		}
 	}
 	// group-members: the GUI's own key, prepends user proxies into existing groups
@@ -451,7 +546,10 @@ func Merge(profile, override map[string]any) map[string]any {
 		}
 	}
 	for _, g := range groups {
-		group, _ := g.(map[string]any)
+		group, ok := g.(map[string]any)
+		if !ok {
+			continue
+		}
 		name, _ := group["name"].(string)
 		extra, _ := members[name].([]any)
 		if len(extra) == 0 {
@@ -462,7 +560,10 @@ func Merge(profile, override map[string]any) map[string]any {
 	}
 	proxies, _ := cfg["proxies"].([]any)
 	for _, p := range proxies {
-		proxy, _ := p.(map[string]any)
+		proxy, ok := p.(map[string]any)
+		if !ok {
+			continue
+		}
 		name, _ := proxy["name"].(string)
 		if patch, ok := patches[name].(map[string]any); ok {
 			applyPatch(proxy, patch)
@@ -573,6 +674,25 @@ func merge(dst, src map[string]any) map[string]any {
 	return dst
 }
 
+// mergeOverride deep-merges override onto cfg, treating explicit null values as key deletions
+// (written by ApplyBuilt when removing a key from profile or appDefaults).
+func mergeOverride(dst, src map[string]any) map[string]any {
+	for k, v := range src {
+		if v == nil {
+			delete(dst, k)
+			continue
+		}
+		if sub, ok := v.(map[string]any); ok {
+			if cur, ok := dst[k].(map[string]any); ok {
+				dst[k] = mergeOverride(cur, sub)
+				continue
+			}
+		}
+		dst[k] = v
+	}
+	return dst
+}
+
 func clone(m map[string]any) map[string]any {
 	out := make(map[string]any, len(m))
 	for k, v := range m {
@@ -611,12 +731,12 @@ func applyPatch(dst, patch map[string]any) {
 // Value reads a dotted path from the merged config, e.g. "dns.nameserver". The merge is cached by
 // the profile and override files' modification times: settings pages read a dozen values at once.
 func (s *Store) Value(enhanced bool, path []string) (any, error) {
+	s.valueMu.Lock()
+	defer s.valueMu.Unlock()
 	s.mu.Lock()
 	current := s.index.Current
 	s.mu.Unlock()
 	key := fmt.Sprintf("%s|%v|%s|%s", current, enhanced, mtime(s.path(current+".yaml")), mtime(s.path("override.yaml")))
-	s.valueMu.Lock()
-	defer s.valueMu.Unlock()
 	cur := s.valueCache
 	if key != s.valueKey {
 		cfg, err := s.merged(enhanced)

@@ -195,8 +195,7 @@ func (s *ProfileService) SetVPN(v VPN, replace string) error {
 	if err := nameTaken(active, name, replace); err != nil {
 		return err
 	}
-	s.saveDraft(v, replace)
-	return s.edit(func() error {
+	if err := s.edit(func() error {
 		for _, old := range []string{replace, name} {
 			if err := s.clearVPN(old); err != nil {
 				return err
@@ -218,7 +217,11 @@ func (s *ProfileService) SetVPN(v VPN, replace string) error {
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	s.saveDraft(v, replace)
+	return nil
 }
 
 // saveDraft keeps v as its draft, in place of the one named replace when renamed.
@@ -289,14 +292,7 @@ func (s *ProfileService) ReconnectVPN(name string) error {
 		defer cancel()
 		return s.core.Do(ctx, http.MethodPost, "/ruijie/reconnect", map[string]string{"name": name}, nil)
 	}
-	v := active[i]
-	if v.Profile { // reloading restarts it; SetVPN would freeze an override copy over the subscription's node
-		return s.apply()
-	}
-	if err := s.RemoveVPN(name); err != nil {
-		return err
-	}
-	return s.SetVPN(v, name) // a profile's VPN is still there: replaced, not taken
+	return s.apply() // force-reloading the config rebuilds the outbound in one reload
 }
 
 // LoginVPN signs in a profile's VPN that waits for it: a copy of its node, with the account for
@@ -355,17 +351,20 @@ func (s *ProfileService) RemoveVPN(name string) error {
 // DeleteVPN disconnects and forgets the draft too. A subscription's VPN is deleted as the 策略 page
 // deletes the subscription's nodes: listed under remove-proxies, its rules dropped at Merge.
 func (s *ProfileService) DeleteVPN(name string) error {
-	if err := s.RemoveVPN(name); err != nil {
-		return err
-	}
-	active, err := s.activeVPNs()
-	if err != nil {
-		return err
-	}
-	if slices.ContainsFunc(active, func(v VPN) bool { return v.name() == name && v.Profile }) {
-		if err := s.edit(func() error { return s.store.RemoveProxy(name) }); err != nil {
+	if err := s.edit(func() error {
+		if err := s.clearVPN(name); err != nil {
 			return err
 		}
+		active, err := s.activeVPNs()
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(active, func(v VPN) bool { return v.name() == name && v.Profile }) {
+			return s.store.RemoveProxy(name)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	return s.settings.Update(func(st *Settings) { delete(st.VPNs, name) })
 }

@@ -24,7 +24,7 @@ func restartApp() error {
 
 // relaunch quits and runs cmd once this process is gone, so the single-instance check doesn't
 // hand the new one back to the quitting one.
-func relaunch(cmd []string) error {
+func relaunch(cmd []string, onFail ...func()) error {
 	// the service: systemd restarts it; a command left waiting would end with it, in its cgroup
 	if headless && os.Getenv("INVOCATION_ID") != "" {
 		go func() {
@@ -35,6 +35,11 @@ func relaunch(cmd []string) error {
 			}
 			if out, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil {
 				notify("error", "重启服务失败：%s", out)
+				for _, fn := range onFail {
+					if fn != nil {
+						fn()
+					}
+				}
 			}
 		}()
 		return nil

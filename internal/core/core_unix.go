@@ -25,7 +25,9 @@ func controlAddr(dir string) string {
 
 func controlArgs(addr string) []string { return []string{"-ext-ctl-unix", addr} }
 
-func childEnv() []string { return nil } // inherit
+func childEnv() []string {
+	return append(os.Environ(), "CONNAIO_SOCKET_UID="+strconv.Itoa(os.Geteuid()))
+}
 
 // lockControl keeps the child's socket to its user: the core makes a non-root one 0666.
 func lockControl(addr string) { _ = os.Chmod(addr, 0o600) }
@@ -50,7 +52,11 @@ func stopStale(pidFile string) {
 	for i := 0; i < 50 && syscall.Kill(pid, 0) == nil; i++ {
 		time.Sleep(100 * time.Millisecond)
 	}
-	_ = syscall.Kill(pid, syscall.SIGKILL)
+	if syscall.Kill(pid, 0) == nil {
+		if out, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "comm=").Output(); err == nil && filepath.Base(strings.TrimSpace(string(out))) == coreExe {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
 	_ = os.Remove(pidFile)
 }
 

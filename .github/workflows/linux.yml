@@ -67,7 +67,7 @@ jobs:
       - name: Name the .deb like the other releases
         working-directory: Connaio
         run: |
-          version=$(git describe --tags --abbrev=0 | sed 's/^v//')
+          version=$(if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then echo "${GITHUB_REF_NAME#v}"; else git describe --tags --abbrev=0 | sed 's/^v//'; fi)
           mv bin/connaio.deb "bin/Connaio-$version-linux-amd64.deb"
           echo "DEB=Connaio/bin/Connaio-$version-linux-amd64.deb" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
@@ -114,7 +114,11 @@ jobs:
         working-directory: Connaio
         env:
           GH_TOKEN: ${{ github.token }}
-        run: sh build/attach.sh bin/Connaio-*-linux-*.tar.gz
+        run: |
+          for f in bin/Connaio-*-linux-*.tar.gz; do
+            sha256sum "$f" | awk '{print $1}' > "$f.sha256"
+          done
+          sh build/attach.sh bin/Connaio-*-linux-*.tar.gz bin/Connaio-*-linux-*.tar.gz.sha256
 
   # the same .deb on the newer LTS releases: installs with their packages, starts and proxies
   install:

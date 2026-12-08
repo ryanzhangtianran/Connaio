@@ -45,8 +45,9 @@ type Profile struct {
 }
 
 type Store struct {
-	dir string
-	mu  sync.Mutex
+	dir    string
+	mu     sync.Mutex
+	fileMu sync.Mutex // serializes read-modify-write of override.yaml and <id>.yaml
 	// the last merged config Value served, and the files it came from (see Value)
 	valueMu    sync.Mutex
 	valueKey   string
@@ -83,11 +84,14 @@ func Open(dir string) (*Store, error) {
 // from the old index would list profiles whose files are gone.
 func (s *Store) Reload() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.index.Current, s.index.Profiles = "", nil
 	if b, err := os.ReadFile(s.path("index.json")); err == nil {
 		_ = json.Unmarshal(b, &s.index)
 	}
+	s.mu.Unlock()
+	s.valueMu.Lock()
+	s.valueKey, s.valueCache = "", nil
+	s.valueMu.Unlock()
 }
 
 // WriteAtomic writes data to a temporary file next to path, synced, and renames it in, so a crash
@@ -164,35 +168,45 @@ func (s *Store) add(p Profile, content []byte) (Profile, error) {
 
 // Update re-downloads a remote profile.
 func (s *Store) Update(id string, clients ...*http.Client) (Profile, error) {
+	p, _, err := s.UpdateWithPrevious(id, clients...)
+	return p, err
+}
+
+// UpdateWithPrevious re-downloads a remote profile and returns the content replaced on disk so the
+// caller can roll back cleanly without snapshotting before the download.
+func (s *Store) UpdateWithPrevious(id string, clients ...*http.Client) (Profile, string, error) {
 	s.mu.Lock()
 	i := slices.IndexFunc(s.index.Profiles, func(p Profile) bool { return p.ID == id })
 	if i < 0 || s.index.Profiles[i].URL == "" {
 		s.mu.Unlock()
-		return Profile{}, fmt.Errorf("profile %s is not a subscription", id)
+		return Profile{}, "", fmt.Errorf("profile %s is not a subscription", id)
 	}
 	link := s.index.Profiles[i].URL
 	s.mu.Unlock()
 
 	content, usage, interval, err := download(link, clients)
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if i = slices.IndexFunc(s.index.Profiles, func(p Profile) bool { return p.ID == id }); i < 0 {
-		return Profile{}, fmt.Errorf("profile %s was removed", id)
+		return Profile{}, "", fmt.Errorf("profile %s was removed", id)
 	}
 	p := &s.index.Profiles[i]
 	if err != nil {
 		p.LastTried = time.Now() // Due waits a full interval before trying again
 		_ = s.save()
-		return Profile{}, err
+		return Profile{}, "", err
 	}
+	oldBytes, _ := os.ReadFile(s.path(id + ".yaml"))
 	if err := WriteAtomic(s.path(id+".yaml"), formatted(content), 0o600); err != nil {
-		return Profile{}, err
+		return Profile{}, "", err
 	}
 	p.UpdatedAt, p.Usage, p.LastTried = time.Now(), usage, time.Time{}
 	if interval > 0 && !p.IntervalSet {
 		p.Interval = interval
 	}
-	return *p, s.save()
+	return *p, string(oldBytes), s.save()
 }
 
 func (s *Store) Remove(id string) error {
@@ -251,6 +265,12 @@ func (s *Store) Content(id string) (string, error) {
 
 // SetContent replaces a profile's YAML after the same check a new local profile gets.
 func (s *Store) SetContent(id, content string) error {
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
+	return s.setContentLocked(id, content)
+}
+
+func (s *Store) setContentLocked(id, content string) error {
 	if !s.has(id) {
 		return fmt.Errorf("profile %s not found", id)
 	}
@@ -307,6 +327,12 @@ func (s *Store) Override() (string, error) {
 }
 
 func (s *Store) SetOverride(content string) error {
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
+	return s.setOverrideLocked(content)
+}
+
+func (s *Store) setOverrideLocked(content string) error {
 	if _, err := parseMap([]byte(content)); err != nil {
 		return fmt.Errorf("覆写不是有效的 YAML 字典: %w", err)
 	}

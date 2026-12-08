@@ -87,6 +87,7 @@ export default function Proxies({ status }: { status: Status }) {
   };
   const testOne = (name: string) => {
     setPending((p) => new Set(p).add(name));
+    setBandwidth((b) => { if (!(name in b)) return b; const n = { ...b }; delete n[name]; return n; });
     CoreService.TestProxy(name).catch(() => 0)
       .then((ms) => setDead((d) => { const n = new Set(d); if (ms > 0) n.delete(name); else n.add(name); return n; }))
       .then(load).finally(() => setPending((p) => { const n = new Set(p); n.delete(name); return n; }));
@@ -102,6 +103,7 @@ export default function Proxies({ status }: { status: Status }) {
   };
   const contextMenu = (e: React.MouseEvent, menu: Omit<Menu, "x" | "y">) => {
     e.preventDefault();
+    setOpen(null);
     const x = Math.min(e.clientX, Math.max(8, window.innerWidth - 170));
     const y = Math.min(e.clientY, Math.max(8, window.innerHeight - 210));
     setMenu({ x, y, ...menu });
@@ -156,7 +158,7 @@ export default function Proxies({ status }: { status: Status }) {
                   onContextMenu={(e) => contextMenu(e, { name: g.now, kind: "group", target: g.name })}>
                   <span className="kind">{groupTypes[g.type] ?? g.type}</span>
                   <span className="name">{g.name}</span>
-                  <span className="foot">{g.now}</span>
+                  <span className="foot" title={bandwidth[g.now]}>{bandwidth[g.now] ?? g.now}</span>
                 </button>
               </div>
             ))}
@@ -180,19 +182,22 @@ export default function Proxies({ status }: { status: Status }) {
         </div>
       )}
 
-      {menu && (
-        <div className="menu" style={{ position: "fixed", left: menu.x, top: menu.y }}>
-          {menu.kind === "proxy" && <button onClick={() => ProfileService.Proxy(menu.target).then(setEditing)}>编辑</button>}
-          {menu.kind === "group" && <button onClick={() => editGroup(menu.target)}>编辑</button>}
-          <button onClick={() => testOne(menu.name)}>测试延迟</button>
-          <button disabled={!!measuring} onClick={() => speed(menu.name)}>测试带宽</button>
-          <button onClick={() => setDiagnose(menu.target)}>诊断</button>
-          <button className={`danger ${armed === `menu:${menu.target}` ? "armed" : ""}`} onClick={(e) => {
-            e.stopPropagation(); // the first click arms it, and mustn't close the menu
-            confirm(`menu:${menu.target}`, () => { setMenu(null); (menu.kind === "proxy" ? ProfileService.RemoveProxy(menu.target) : ProfileService.RemoveGroup(menu.target)).then(load); });
-          }}>{armed === `menu:${menu.target}` ? "确认删除" : "删除"}</button>
-        </div>
-      )}
+      {menu && (() => {
+        const testable = !!menu.name && !["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"].includes(menu.name);
+        return (
+          <div className="menu" style={{ position: "fixed", left: menu.x, top: menu.y }}>
+            {menu.kind === "proxy" && <button onClick={() => ProfileService.Proxy(menu.target).then(setEditing)}>编辑</button>}
+            {menu.kind === "group" && <button onClick={() => editGroup(menu.target)}>编辑</button>}
+            {testable && <button onClick={() => testOne(menu.name)}>测试延迟</button>}
+            {testable && <button disabled={!!measuring} onClick={() => speed(menu.name)}>测试带宽</button>}
+            <button onClick={() => setDiagnose(menu.target)}>诊断</button>
+            <button className={`danger ${armed === `menu:${menu.target}` ? "armed" : ""}`} onClick={(e) => {
+              e.stopPropagation(); // the first click arms it, and mustn't close the menu
+              confirm(`menu:${menu.target}`, () => { setMenu(null); (menu.kind === "proxy" ? ProfileService.RemoveProxy(menu.target) : ProfileService.RemoveGroup(menu.target)).then(load); });
+            }}>{armed === `menu:${menu.target}` ? "确认删除" : "删除"}</button>
+          </div>
+        );
+      })()}
       {dialog === "proxy" && <ProxyDialog groups={shownGroups.filter((g) => g.type === "Selector").map((g) => g.name)} onClose={() => { setDialog(""); load(); }} />}
       {diagnose && <ProxyDiagnose nodes={nodes.map((n) => n.name)} groups={shownGroups.map((g) => g.name)} initial={diagnose} onClose={() => setDiagnose("")} />}
       {editing && <ProxyDialog groups={[]} editing={editing} onClose={() => { setEditing(null); load(); }} />}

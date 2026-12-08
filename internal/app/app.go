@@ -101,7 +101,7 @@ func Run(assets fs.FS, trayIcon []byte) error {
 			MinWidth:       minW, // at most half the screen (720px on 1440px+ displays) so half-screen tiling always fits
 			MinHeight:      minH,
 			BackgroundType: application.BackgroundTypeTranslucent,
-			Frameless:      runtime.GOOS != "darwin", // one piece, the topbar drawing the window buttons (App.tsx WindowButtons); Windows keeps its shadow, corners and Mica
+			Frameless:      runtime.GOOS != "darwin", // one piece, the sidebar drawing the window buttons (App.tsx WindowButtons); Windows keeps its shadow, corners and Mica
 			Mac: application.MacWindow{
 				InvisibleTitleBarHeight: 52,
 				Backdrop:                application.MacBackdropTranslucent,

@@ -283,7 +283,7 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
   // a subscription's VPN signs in as the command line does: its node as the subscription has it, plus the account
   const signIn = () => run(ProfileService.LoginVPN(prevName, form.username?.trim() ?? "", form.password ?? "", form["totp-secret"]?.trim() ?? "", form.hostname?.trim() ?? "").then(() => { setSaved(true); connected(); }));
   const login = () => { setAskKick(false); (saved ? reconnect : needsLogin ? signIn : connect)(); };
-  const disconnect = () => run(ProfileService.RemoveVPN(name).then(onDone));
+  const disconnect = () => run(ProfileService.RemoveVPN(prevName || name).then(onDone));
   const remove = () => run(ProfileService.DeleteVPN(prevName || name).then(onDone));
   // probeGateway logs in with the form as it is, without saving: the core reports what the gateway handed out.
   const probeGateway = () => {
@@ -467,7 +467,7 @@ export default function Vpn({ status }: { status: Status }) {
         <section className="card bento-card vpn-test">
           <div className="bento-head"><span className="card-title t-emerald"><Icon name="wrench" className="card-icon" />测试</span></div>
           <div className="form vpn-test-form">
-            <input className="grow" placeholder="目标，如 10.1.2.3:22" value={target} onChange={(e) => setTarget(e.target.value)} onKeyDown={(e) => e.key === "Enter" && target && !testing && test()} />
+            <input className="grow" placeholder="目标，如 10.1.2.3:22" value={target} onChange={(e) => setTarget(e.target.value)} onKeyDown={(e) => e.key === "Enter" && target.trim() && !testing && status.running && test()} />
             <button className="btn primary" disabled={testing || !target.trim() || !status.running} onClick={test}>{testing ? "测试中…" : "测试"}</button>
           </div>
           {result.length > 0 && (

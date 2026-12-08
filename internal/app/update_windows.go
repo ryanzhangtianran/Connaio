@@ -25,15 +25,29 @@ const updateAsset = "-windows-" + runtime.GOARCH + ".exe"
 // installer silently, drops it, and starts the new version; a declined prompt starts the old one
 // again. The installer is moved out of the download dir first, which InstallUpdate removes.
 func installPackage(installer string) error {
-	moved := filepath.Join(os.TempDir(), "Connaio-update.exe")
+	base, err := os.UserCacheDir()
+	if err != nil || base == "" {
+		base = os.TempDir()
+	} else {
+		base = filepath.Join(base, "Connaio")
+		if err := os.MkdirAll(base, 0o700); err != nil {
+			base = os.TempDir()
+		}
+	}
+	stage, err := os.MkdirTemp(base, "update-*")
+	if err != nil {
+		return err
+	}
+	moved := filepath.Join(stage, filepath.Base(installer))
 	if err := os.Rename(installer, moved); err != nil {
+		_ = os.RemoveAll(stage)
 		return err
 	}
 	exe, _ := os.Executable()
 	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-	log := filepath.Join(os.TempDir(), "connaio-update.log") // what the script did, for when an update doesn't take
-	script := fmt.Sprintf("Start-Transcript -Path %s -Force | Out-Null; Wait-Process -Id %d -ErrorAction SilentlyContinue; try { Start-Process -FilePath %s -ArgumentList '/S' -Verb RunAs -Wait } catch { $_ }; Remove-Item -Force %s; Start-Process -FilePath %s",
-		q(log), os.Getpid(), q(moved), q(moved), q(exe))
+	log := filepath.Join(base, "connaio-update.log") // what the script did, for when an update doesn't take
+	script := fmt.Sprintf("Start-Transcript -Path %s -Force | Out-Null; Wait-Process -Id %d -ErrorAction SilentlyContinue; try { Start-Process -FilePath %s -ArgumentList '/S' -Verb RunAs -Wait } catch { $_ }; Remove-Item -Recurse -Force %s -ErrorAction SilentlyContinue; Start-Process -FilePath %s",
+		q(log), os.Getpid(), q(moved), q(stage), q(exe))
 	return startDetached(run.Command("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script))
 }
 
@@ -70,7 +84,7 @@ func restartApp() error {
 }
 
 // relaunch quits; installPackage's script, waiting for that, installs and starts what comes next.
-func relaunch([]string) error {
+func relaunch(_ []string, _ ...func()) error {
 	go func() {
 		time.Sleep(300 * time.Millisecond) // the window hears the call returned first
 		application.Get().Quit()

@@ -124,7 +124,7 @@ func (c *Core) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(c.Dir, 0o755); err != nil {
+	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
 		return err
 	}
 	if _, err := os.Stat(c.ConfigPath()); err != nil {
@@ -135,7 +135,7 @@ func (c *Core) Start(ctx context.Context) error {
 
 	logPath := filepath.Join(c.Dir, "core.log")
 	_ = os.Rename(logPath, filepath.Join(c.Dir, "core.prev.log")) // keep the last run's log for diagnosis
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
@@ -147,12 +147,15 @@ func (c *Core) Start(ctx context.Context) error {
 		logFile.Close()
 		return err
 	}
-	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0o644)
+	pidStr := strconv.Itoa(cmd.Process.Pid)
+	_ = os.WriteFile(pidFile, []byte(pidStr), 0o600)
 	exited := make(chan struct{})
 	go func() {
 		_ = cmd.Wait()
 		logFile.Close()
-		_ = os.Remove(pidFile)
+		if cur, err := os.ReadFile(pidFile); err == nil && strings.TrimSpace(string(cur)) == pidStr {
+			_ = os.Remove(pidFile)
+		}
 		close(exited)
 	}()
 	if err := c.wait(ctx, exited, logPath, socket); err != nil {
@@ -395,7 +398,11 @@ func (c *Core) Stream(ctx context.Context, path string, fn func(line []byte)) er
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("GET %s: %s", path, resp.Status)
+	}
 	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 64<<10), 4<<20)
 	for scanner.Scan() {
 		fn(scanner.Bytes())
 	}

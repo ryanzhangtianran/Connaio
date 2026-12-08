@@ -1028,7 +1028,7 @@ func TestApplyBuilt(t *testing.T) {
 	}
 
 	// Editing a nested DNS field on the active profile writes only that diff into override, keeping prepend-rules intact.
-	b, err := s.BuildFor(p1.ID, false)
+	b, err := s.EditableFor(p1.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1041,8 +1041,19 @@ func TestApplyBuilt(t *testing.T) {
 		t.Fatalf("unexpected override after dns edit:\n%s", ov)
 	}
 
+	// Deleting a key that comes from profile/defaults persists on reload via null tombstone.
+	b, _ = s.EditableFor(p1.ID, false)
+	removedKey := strings.Replace(string(b), "unified-delay: true\n", "", 1)
+	if err := s.ApplyBuilt(p1.ID, false, removedKey); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.EditableFor(p1.ID, false)
+	if strings.Contains(string(b), "unified-delay:") {
+		t.Fatalf("deleted key reverted on reload:\n%s", b)
+	}
+
 	// Editing rules directly updates override rules and drops prepend-rules so merged rules match verbatim.
-	b, _ = s.BuildFor(p1.ID, false)
+	b, _ = s.EditableFor(p1.ID, false)
 	editedRules := strings.Replace(string(b), "DOMAIN,custom.com,DIRECT", "DOMAIN,edited.com,DIRECT", 1)
 	if err := s.ApplyBuilt(p1.ID, false, editedRules); err != nil {
 		t.Fatal(err)
@@ -1052,9 +1063,12 @@ func TestApplyBuilt(t *testing.T) {
 		t.Fatalf("merged rules did not match edit:\n%s", b)
 	}
 
-	// Editing a non-active profile patches only that profile without touching global override.
+	// Editing a non-active profile only shows and patches that profile without leaking global override.
 	ovBefore, _ := s.Override()
-	b2, _ := s.BuildFor(p2.ID, false)
+	b2, _ := s.EditableFor(p2.ID, false)
+	if strings.Contains(string(b2), "edited.com") {
+		t.Fatalf("non-active EditableFor leaked global override:\n%s", b2)
+	}
 	edited2 := strings.Replace(string(b2), "mixed-port: 7891", "mixed-port: 7899", 1)
 	if err := s.ApplyBuilt(p2.ID, false, edited2); err != nil {
 		t.Fatal(err)
@@ -1064,7 +1078,34 @@ func TestApplyBuilt(t *testing.T) {
 		t.Fatalf("non-active profile edit changed override:\nbefore:\n%s\nafter:\n%s", ovBefore, ovAfter)
 	}
 	c2, _ := s.Content(p2.ID)
-	if !strings.Contains(c2, "mixed-port: 7899") {
-		t.Fatalf("non-active profile content not updated:\n%s", c2)
+	if !strings.Contains(c2, "mixed-port: 7899") || strings.Contains(c2, "edited.com") {
+		t.Fatalf("non-active profile content unexpected:\n%s", c2)
+	}
+}
+
+func TestRemoteSanitizeAndHideLastRule(t *testing.T) {
+	cfg := Merge(map[string]any{"rules": []any{"MATCH,DIRECT"}, "external-doh-server": "/dns"}, map[string]any{"remove-rules": []any{"MATCH,DIRECT"}})
+	if _, ok := cfg["external-doh-server"]; ok {
+		t.Fatal("external-doh-server was not stripped")
+	}
+	if r, ok := cfg["rules"].([]any); !ok || len(r) != 0 {
+		t.Fatalf("hiding last rule left %v", cfg["rules"])
+	}
+	// Non-map element in proxy-groups with empty-key group-members must not panic.
+	_ = Merge(map[string]any{"proxy-groups": []any{"bad-entry"}}, map[string]any{"group-members": map[string]any{"": []any{"DIRECT"}}})
+
+	// Capture deduplicates connectivityChecks on repeated runs.
+	c := map[string]any{"dns": map[string]any{"enable": true, "fake-ip-filter": []any{"captive.apple.com"}}}
+	Capture(c, true)
+	Capture(c, true)
+	filter := c["dns"].(map[string]any)["fake-ip-filter"].([]any)
+	count := 0
+	for _, x := range filter {
+		if x == "captive.apple.com" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected captive.apple.com once, got %d in %v", count, filter)
 	}
 }

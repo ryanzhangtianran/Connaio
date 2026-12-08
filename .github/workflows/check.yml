@@ -8,6 +8,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-22.04
@@ -21,16 +24,17 @@ jobs:
       - uses: ./Connaio/.github/actions/setup
         with:
           wails-tags: gtk3
-      - name: Build the frontend # typechecks it; main.go embeds frontend/dist, so Go needs it built
+      - name: Build and test the frontend # typechecks it; main.go embeds frontend/dist, so Go needs it built
         working-directory: Connaio
         run: |
           wails3 task common:generate:bindings
-          cd frontend && npm ci && npm run build
+          cd frontend && npm ci && npm test && npm run build
       - name: Vet and test
         working-directory: Connaio
         run: |
           go vet -tags gtk3 ./... # Ubuntu 22.04 has GTK 3; wails links GTK 4 unless told
-          go test -tags gtk3 ./internal/profile ./internal/app ./internal/sysproxy
+          CGO_ENABLED=0 go vet -tags server ./...
+          go test -race -tags gtk3 ./internal/profile ./internal/app ./internal/sysproxy ./internal/core ./internal/daemon
           CGO_ENABLED=0 go test -tags server ./internal/app ./internal/cli # the headless build, as the release builds it: its updater and command line
       - name: Build, as the release does # the deb's app and the headless build: their objects and core for main's cache, which a tag's build restores
         working-directory: Connaio
@@ -54,6 +58,8 @@ jobs:
         with:
           path: Connaio
       - uses: ./Connaio/.github/actions/setup
-      - name: Build, as the release does
+      - name: Build and test, as the release does
         working-directory: Connaio
-        run: wails3 task build
+        run: |
+          wails3 task build
+          go test ./internal/profile ./internal/sysproxy ./internal/daemon

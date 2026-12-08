@@ -2,6 +2,8 @@ package app
 
 import (
 	"os"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -30,7 +32,7 @@ func showTray(tray *application.SystemTray, icon []byte, _ Traffic, mode, state 
 // check column: dropping it put every label flush against the menu's edge, a cramped look.
 func menuRebuilt(tray *application.SystemTray, menu *application.Menu) {
 	tray.SetMenu(menu)
-	if trayProc == 0 {
+	if trayProc.Load() == 0 {
 		roomyRows()
 	}
 }
@@ -39,17 +41,26 @@ func menuRebuilt(tray *application.SystemTray, menu *application.Menu) {
 // around their text, with no setting for it.
 const menuRowHeight = 30
 
-var trayProc uintptr // the tray window's own procedure, once roomyRows has taken it over
+var (
+	trayProcMu sync.Mutex
+	trayProc   atomic.Uintptr // the tray window's own procedure, once roomyRows has taken it over
+)
 
 // roomyRows makes the tray menu's rows menuRowHeight tall. A row whose bitmap is drawn on request
 // (HBMMENU_CALLBACK) is as tall as its owner, the tray's window, says when the menu measures it;
 // the bitmap shares the check's column (MNS_CHECKORBMP), so the menu grows no wider, and draws nothing.
 func roomyRows() {
+	trayProcMu.Lock()
+	defer trayProcMu.Unlock()
+	if trayProc.Load() != 0 {
+		return
+	}
 	hwnd := trayWindow()
 	if hwnd == 0 {
 		return // not made yet: the next rebuild tries again
 	}
-	trayProc = w32.GetWindowLongPtr(hwnd, w32.GWLP_WNDPROC) // before the swap, which hands it messages at once
+	prev := w32.GetWindowLongPtr(hwnd, w32.GWLP_WNDPROC) // before the swap, which hands it messages at once
+	trayProc.Store(prev)
 	w32.SetWindowLongPtr(hwnd, w32.GWLP_WNDPROC, syscall.NewCallback(func(hwnd w32.HWND, msg uint32, wParam, lParam uintptr) uintptr {
 		switch msg {
 		case w32.WM_INITMENUPOPUP: // the main menu or a submenu, about to be measured
@@ -72,7 +83,7 @@ func roomyRows() {
 				return 1
 			}
 		}
-		return w32.CallWindowProc(trayProc, hwnd, msg, wParam, lParam)
+		return w32.CallWindowProc(trayProc.Load(), hwnd, msg, wParam, lParam)
 	}))
 }
 

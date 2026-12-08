@@ -10,7 +10,7 @@ info:
   productIdentifier: "com.ryanzhangtianran.connaio" # The unique product identifier
   description: "Rule-based proxy with reverse tunnels" # The application description
   copyright: "(c) 2026, ryanzhangtianran" # Copyright text
-  comments: "Some Product Comments" # Comments
+  comments: "Rule-based proxy with VPN and reverse tunnels" # Comments
   version: "0.0.0" # not used at build time: the version is the git tag
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension
@@ -81,7 +81,3 @@ fileAssociations:
 #    iconName: jpegFileIcon
 #    role: Editor
 #    mimeType: image/jpeg  # (optional)
-
-# Other data
-other:
-  - name: My Other Data

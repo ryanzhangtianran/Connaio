@@ -17,13 +17,17 @@ static SMAppService *service(void) {
 static int serviceStatus(void) { return (int)service().status; }
 
 // serviceRegister and serviceUnregister return NULL on success, else a malloc'd message.
+static char *errMessage(NSError *err) {
+	const char *msg = err ? err.localizedDescription.UTF8String : NULL;
+	return strdup(msg ? msg : "unknown error");
+}
 static char *serviceRegister(void) {
 	NSError *err = nil;
-	return [service() registerAndReturnError:&err] ? NULL : strdup(err.localizedDescription.UTF8String);
+	return [service() registerAndReturnError:&err] ? NULL : errMessage(err);
 }
 static char *serviceUnregister(void) {
 	NSError *err = nil;
-	return [service() unregisterAndReturnError:&err] ? NULL : strdup(err.localizedDescription.UTF8String);
+	return [service() unregisterAndReturnError:&err] ? NULL : errMessage(err);
 }
 static void openLoginItems(void) { [SMAppService openSystemSettingsLoginItems]; }
 */

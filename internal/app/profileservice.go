@@ -236,18 +236,19 @@ func (s *ProfileService) ImportFile() error {
 // Content is a profile's YAML, for editing it by hand.
 func (s *ProfileService) Content(id string) (string, error) { return s.store.Content(id) }
 
-// BuiltContent returns the effective YAML for profile id with defaults, overrides and enhanced mode merged in.
+// BuiltContent returns the editable YAML for profile id (merged with defaults, overrides and
+// enhanced mode for the active profile; the profile's own YAML for a non-active profile).
 func (s *ProfileService) BuiltContent(id string) (string, error) {
 	enhanced := s.settings.Get().Enhanced && (headless || s.core.Daemon())
-	b, err := s.store.BuildFor(id, enhanced)
+	b, err := s.store.EditableFor(id, enhanced)
 	if err != nil {
 		return "", err
 	}
 	return string(b), nil
 }
 
-// SetBuiltContent saves edits to the merged YAML returned by BuiltContent, writing only the
-// changed keys into the override (for the active profile) or into that profile, validating and
+// SetBuiltContent saves edits to the YAML returned by BuiltContent, writing only the changed keys
+// into the override (for the active profile) or into that profile, validating with the core and
 // rolling back automatically if the core rejects the result.
 func (s *ProfileService) SetBuiltContent(id, content string) error {
 	enhanced := s.settings.Get().Enhanced && (headless || s.core.Daemon())
@@ -255,7 +256,26 @@ func (s *ProfileService) SetBuiltContent(id, content string) error {
 	if id != "" && id != current {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.store.ApplyBuilt(id, enhanced, content)
+		old, err := s.store.Content(id)
+		if err != nil {
+			return err
+		}
+		if err := s.store.ApplyBuilt(id, enhanced, content); err != nil {
+			return err
+		}
+		built, err := s.store.BuildFor(id, enhanced)
+		if err != nil {
+			return errors.Join(err, s.store.SetContent(id, old))
+		}
+		next := filepath.Join(s.core.Dir, "config.check.yaml")
+		if err := os.WriteFile(next, built, 0o600); err != nil {
+			return errors.Join(err, s.store.SetContent(id, old))
+		}
+		defer os.Remove(next)
+		if err := s.core.Validate(context.Background(), next); err != nil {
+			return errors.Join(err, s.store.SetContent(id, old))
+		}
+		return nil
 	}
 	return s.edit(func() error { return s.store.ApplyBuilt(id, enhanced, content) })
 }
@@ -290,11 +310,8 @@ func (s *ProfileService) applyOrRestore(id, old string) error {
 // Update re-downloads a subscription; one the core rejects is put back, so later edits keep
 // working (its UpdatedAt stays bumped, which holds the auto-update off for an interval).
 func (s *ProfileService) Update(id string) error {
-	old, err := s.store.Content(id) // the download runs outside the lock; the swap and apply inside
+	_, old, err := s.store.UpdateWithPrevious(id, s.clients()...)
 	if err != nil {
-		return err
-	}
-	if _, err := s.store.Update(id, s.clients()...); err != nil {
 		return err
 	}
 	defer s.changed()
@@ -609,52 +626,58 @@ func (s *ProfileService) RemoveTunnel(name string) error {
 
 // EditRule rewrites the GUI-added rule at index (the core's numbering), where it stands.
 func (s *ProfileService) EditRule(index int, rule string) error {
-	_, at, err := s.ownRules()
-	if err != nil {
-		return err
-	}
-	if index < 0 || index >= len(at) {
-		return errors.New("只能编辑自己添加的规则")
-	}
-	return s.edit(func() error { return s.store.ReplaceRule(at[index], rule) })
+	return s.edit(func() error {
+		_, at, err := s.ownRules()
+		if err != nil {
+			return err
+		}
+		if index < 0 || index >= len(at) {
+			return errors.New("只能编辑自己添加的规则")
+		}
+		return s.store.ReplaceRule(at[index], rule)
+	})
 }
 
 // MoveRule moves the GUI-added rule at index (the core's numbering) one place up (delta -1) or
 // down (+1), past the next one shown.
 func (s *ProfileService) MoveRule(index, delta int) error {
-	_, at, err := s.ownRules()
-	if err != nil {
-		return err
-	}
-	if j := index + delta; min(index, j) < 0 || max(index, j) >= len(at) {
-		return errors.New("只能调整自己添加的规则的顺序")
-	}
-	return s.edit(func() error { return s.store.MoveRule(at[index], at[index+delta]-at[index]) })
+	return s.edit(func() error {
+		_, at, err := s.ownRules()
+		if err != nil {
+			return err
+		}
+		if j := index + delta; min(index, j) < 0 || max(index, j) >= len(at) {
+			return errors.New("只能调整自己添加的规则的顺序")
+		}
+		return s.store.MoveRule(at[index], at[index+delta]-at[index])
+	})
 }
 
 // DeleteRule removes the rule at index (the core's numbering): a GUI-added one from the override,
 // one of the profile's by hiding it, so the profile's other rules keep following the subscription.
 func (s *ProfileService) DeleteRule(index int) error {
-	own, _, err := s.ownRules()
-	if err != nil {
-		return err
-	}
-	v, err := s.store.Value(false, []string{"rules"})
-	if err != nil {
-		return err
-	}
-	list, _ := v.([]any)
-	if index < 0 || index >= len(list) {
-		return fmt.Errorf("没有第 %d 条规则", index)
-	}
-	rule, _ := list[index].(string)
-	if index < len(own) {
-		return s.edit(func() error { return s.store.RemoveRule(rule) })
-	}
-	if strings.HasPrefix(strings.ToUpper(rule), "MATCH,") {
-		return errors.New("MATCH 是兜底规则，不能删除")
-	}
-	return s.edit(func() error { return s.store.HideRule(rule) })
+	return s.edit(func() error {
+		own, _, err := s.ownRules()
+		if err != nil {
+			return err
+		}
+		v, err := s.store.Value(false, []string{"rules"})
+		if err != nil {
+			return err
+		}
+		list, _ := v.([]any)
+		if index < 0 || index >= len(list) {
+			return fmt.Errorf("没有第 %d 条规则", index)
+		}
+		rule, _ := list[index].(string)
+		if index < len(own) {
+			return s.store.RemoveRule(rule)
+		}
+		if strings.HasPrefix(strings.ToUpper(rule), "MATCH,") {
+			return errors.New("MATCH 是兜底规则，不能删除")
+		}
+		return s.store.HideRule(rule)
+	})
 }
 
 // Set writes a dotted setting such as "dns.enhanced-mode" into the override and applies it.

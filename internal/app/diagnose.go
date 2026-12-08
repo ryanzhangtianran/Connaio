@@ -55,7 +55,11 @@ func (s *ToolService) Diagnose() error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		emit("diagnose", step(ctx))
+		sec := step(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		emit("diagnose", sec)
 	}
 	return nil
 }
@@ -300,10 +304,23 @@ func leakID(c *http.Client) (string, error) {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
 	id := strings.TrimSpace(string(b))
-	if id == "" || strings.ContainsAny(id, "/.: ") {
+	if !validLeakID(id) {
 		return "", fmt.Errorf("bash.ws: no test id (%q)", id)
 	}
 	return id, nil
+}
+
+func validLeakID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 // probe fetches every test subdomain of id at once; the answers don't matter, only the lookups.

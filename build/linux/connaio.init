@@ -8,7 +8,6 @@ exe=/opt/connaio/connaio
 # the listen address in /etc/default/connaio, as the systemd unit reads it
 CONNAIO_LISTEN=127.0.0.1:9090
 [ -r /etc/default/connaio ] && . /etc/default/connaio
-args="--listen $CONNAIO_LISTEN --data-dir /var/lib/connaio-web"
 log=/var/log/connaio.log
 
 # pids prints the running instance's pid: found by its command line, since an update restarts it
@@ -23,7 +22,7 @@ pids() {
 start() {
 	[ -n "$(pids)" ] && return 0
 	# setsid: outlives the shell that started it
-	setsid $exe $args >>"$log" 2>&1 </dev/null &
+	setsid "$exe" --listen "$CONNAIO_LISTEN" --data-dir /var/lib/connaio-web >>"$log" 2>&1 </dev/null &
 	echo "Connaio 已启动。日志文件：$log"
 }
 

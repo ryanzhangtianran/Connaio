@@ -56,6 +56,7 @@ var Usage = usage(`用法：connaio [命令] [选项] [参数]
 	{"connections", "当前连接"},
 	{"close-all", "断开全部连接"},
 	{"restart", "重启内核"},
+	{"update", "检查并安装新版本（校验 SHA-256）"},
 	{"run <命令> [参数]", "经代理运行命令，无需 export"},
 	{"enable", "当前终端设置代理变量（bash；未经安装脚本时用 eval \"$(connaio enable)\"）"},
 	{"disable", "当前终端取消代理变量"},
@@ -747,6 +748,26 @@ func run(c *client, name string, args []string, all bool, addr string, out io.Wr
 		return c.call(nil, "CoreService.CloseAll")
 	case "restart":
 		return c.call(nil, "CoreService.Restart")
+	case "update":
+		var u struct {
+			Current string `json:"current"`
+			Latest  string `json:"latest"`
+			Newer   bool   `json:"newer"`
+		}
+		if err := c.call(&u, "SettingsService.CheckUpdate"); err != nil {
+			return err
+		}
+		if !u.Newer {
+			fmt.Fprintf(out, "已是最新版本（%s）\n", u.Current)
+			return nil
+		}
+		fmt.Fprintf(out, "正在更新 %s → %s（校验 SHA-256）…\n", u.Current, u.Latest)
+		c.http.Timeout = 10 * time.Minute
+		if err := c.call(nil, "SettingsService.InstallUpdate"); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "已安装 %s，服务正在重启\n", u.Latest)
+		return nil
 	case "enable":
 		port, err := c.proxyPort()
 		if err != nil {

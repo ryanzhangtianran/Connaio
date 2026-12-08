@@ -68,7 +68,7 @@ export default function Dashboard({ status }: { status: Status }) {
 
   usePoll(() => Promise.all([
     CoreService.Connections().then((c) => {
-      const list = c ?? [], now = Date.now(), secs = (now - last.current.at) / 1000;
+      const list = c ?? [], now = Date.now(), secs = Math.max((now - last.current.at) / 1000, 0.001);
       const bytes = new Map(list.map((x) => [x.id, x.upload + x.download]));
       setRates(new Map(list.map((x) => [x.id, last.current.bytes.has(x.id) ? Math.max(0, bytes.get(x.id)! - last.current.bytes.get(x.id)!) / secs : 0])));
       last.current = { at: now, bytes };
@@ -132,7 +132,7 @@ export default function Dashboard({ status }: { status: Status }) {
                       <div key={r.id} className="detail-row">
                         <span>{r.type},{r.payload} → <b>{r.proxy}</b></span>
                         <span className="muted">命中 {r.hits}</span>
-                        <button className="btn small-btn" onClick={() => CoreService.RemoveTempRule(r.id)}>删除</button>
+                        <button className="btn small-btn" onClick={() => CoreService.RemoveTempRule(r.id).then(() => setTemp((cur) => cur.filter((x) => x.id !== r.id)))}>删除</button>
                       </div>
                     ))}
                   </div>

@@ -27,7 +27,7 @@
 
 - 内置 [connaio-core](https://github.com/ryanzhangtianran/connaio-core) 内核，基于 mihomo，增加了按进程接管、进程祖先规则和 VPN 出站。
 - 三种接管方式：系统代理、增强模式（TUN 接管全部流量）、部分增强（只接管勾选的应用及其子进程）。
-- VPN：EasyConnect（深信服 SSL VPN）、WireGuard、OpenVPN、Tailscale；只有网关下发或手动列出的网段和域名走 VPN，可指定在某些网络时直连；订阅可带 VPN，需登录的（EasyConnect、Tailscale）在 VPN 页或用 `connaio vpn login` 手动登录，账号只保存在本机。
+- VPN：EasyConnect（深信服 SSL VPN）、Ruijie（锐捷 RG-SSLVPN）、WireGuard、OpenVPN、Tailscale；只有网关下发或手动列出的网段和域名走 VPN，可指定在某些网络时直连；订阅可带 VPN，需登录的（EasyConnect、Ruijie、Tailscale）在 VPN 页或用 `connaio vpn login` 手动登录，账号只保存在本机。
 - 反向隧道：WireGuard，由一个密码生成两端密钥；服务器端程序经 SSH 一键安装，无需 root；局域网设备可把本机当作代理或网关。
 - 活动页：网络延迟、出口 IP（按节点或 DIRECT）、实时速度、今日流量、按应用的流量排行、进程监视、测速、DNS 泄漏检测、网络修复与诊断。
 - 流量按应用归类：子进程和从终端启动的命令算到它所属的应用。
@@ -62,6 +62,7 @@ curl -fsSL https://connaio-dl.ryanzhangtianran.top/install.sh | sudo sh
   connaio profiles               # 配置；profile use|update|remove <名称>，profile add <URL>，profile edit <名称> <URL>
   connaio tunnels                # 反向隧道；tunnel start|stop <名称>
   connaio vpns                   # VPN；vpn login|logout|reconnect <名称>
+  connaio update                 # 校验 SHA-256 并自动更新到最新版本
   connaio help                   # 全部命令
   ```
 
@@ -69,10 +70,10 @@ curl -fsSL https://connaio-dl.ryanzhangtianran.top/install.sh | sudo sh
 
   ```sh
   sudo systemctl disable --now connaio
-  sudo rm -rf /opt/connaio /etc/default/connaio /etc/profile.d/connaio.sh /etc/systemd/system/connaio.service
+  sudo rm -rf /opt/connaio /usr/local/bin/connaio /etc/default/connaio /etc/profile.d/connaio.sh /etc/systemd/system/connaio.service ~/.config/Connaio/web-token
   ```
 
-  为当前用户安装的：`systemctl --user disable --now connaio`，再删除 `~/.local/share/connaio`、`~/.local/bin/connaio`、`~/.config/systemd/user/connaio.service`、`~/.config/Connaio/connaio.env` 与 `~/.config/Connaio/web-token`，以及 `~/.bashrc` 中 Connaio 的两行。
+  为当前用户安装的：`systemctl --user disable --now connaio`，再删除 `~/.local/share/connaio`、`~/.local/bin/connaio`、`~/.config/systemd/user/connaio.service`、`~/.config/Connaio/connaio.env` 与 `~/.config/Connaio/web-token`，以及 `~/.bashrc` / `~/.zshrc` 中 Connaio 的两行。
 
   配置与流量统计在数据目录（`/var/lib/connaio-web`，或为当前用户安装时的 `~/.local/share/connaio-web`），卸载时保留，不再需要时一并删除。
 
@@ -93,7 +94,7 @@ Connaio was based on or inspired by these projects and so on:
 
 ## Privacy
 
-Connaio 不收集任何用户数据，配置、日志和流量统计仅保存在本地。App 只在以下情况访问外部服务：测量延迟（gstatic.com、captive.apple.com）、查询出口 IP（ip-api.com、ipify.org）、测速（speed.cloudflare.com）、DNS 泄漏检测（bash.ws），以及手动检查更新（api.github.com）。
+Connaio 不收集任何用户数据，配置、日志和流量统计仅保存在本地。App 只在以下情况访问外部服务：测量延迟与连通性（gstatic.com、captive.apple.com、connect.rom.miui.com）、服务状态检测（默认 Google、GitHub、Claude、ChatGPT，可在「活动」页自定义）、查询出口 IP（ip-api.com）、测速（speed.cloudflare.com）、DNS 泄漏检测（bash.ws），以及检查与下载更新（api.github.com、github.com、connaio-dl.ryanzhangtianran.top）。
 
 ## License
 

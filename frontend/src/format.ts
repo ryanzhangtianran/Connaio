@@ -34,7 +34,8 @@ export function cidr(s: string): string | null {
 
 // [value, unit] for big-number displays, e.g. 813 KB/s
 export function speed(bytes: number): [string, string] {
-  if (bytes < 1000) return [String(bytes), "B/s"];
+  if (!Number.isFinite(bytes) || bytes < 0) return ["0", "B/s"];
+  if (bytes < 1000) return [String(Math.round(bytes)), "B/s"];
   if (bytes < 1000 * 1000) return [(bytes / 1000).toFixed(0), "KB/s"];
   return [(bytes / 1000 / 1000).toFixed(1), "MB/s"];
 }

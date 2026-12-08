@@ -78,6 +78,14 @@ func (s *SettingsService) setUpdateProgress(p UpdateProgress) {
 	emit("update-progress", p)
 }
 
+func (s *SettingsService) resetUpdating() {
+	s.updateMu.Lock()
+	s.updating = false
+	s.updateProgress = UpdateProgress{}
+	s.updateMu.Unlock()
+	emit("update-progress", UpdateProgress{})
+}
+
 // InstallUpdate downloads the newest release's package for this platform (updateAsset), checks it
 // against the digest GitHub lists for it, installs it over this app and starts the new version.
 // Only one update may run at a time; a second call while one is in progress is refused.
@@ -93,11 +101,7 @@ func (s *SettingsService) InstallUpdate() (err error) {
 	emit("update-progress", UpdateProgress{Stage: "connect"})
 	defer func() {
 		if err != nil {
-			s.updateMu.Lock()
-			s.updating = false
-			s.updateProgress = UpdateProgress{}
-			s.updateMu.Unlock()
-			emit("update-progress", UpdateProgress{})
+			s.resetUpdating()
 		}
 	}()
 
@@ -122,7 +126,7 @@ func (s *SettingsService) InstallUpdate() (err error) {
 		return err
 	}
 	notify("info", "已更新到 %s，正在重启", r.Tag)
-	return relaunch(restartCommand())
+	return relaunch(restartCommand(), s.resetUpdating)
 }
 
 // ruleThenDirect routes an update through the core first, where the rules pick its way (GitHub
@@ -161,11 +165,15 @@ func (s *SettingsService) downloadVerified(a asset) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("%s 没有校验值，不安装", a.Name)
 	}
+	name := filepath.Base(a.Name)
+	if name == "" || name == "." || name == ".." || name != a.Name {
+		return "", fmt.Errorf("安装包文件名无效：%q", a.Name)
+	}
 	dir, err := os.MkdirTemp("", "connaio-update-")
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, a.Name)
+	path := filepath.Join(dir, name)
 	var errs []error
 	for i, c := range ruleThenDirect(s.core.core, 10*time.Minute) {
 		if i > 0 {

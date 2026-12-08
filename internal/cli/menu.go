@@ -21,9 +21,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// installURL is install.sh on the download site: run again, it updates Connaio.
-const installURL = "https://connaio-dl.ryanzhangtianran.top/install.sh"
-
 // entry is a line of the menu: the key that opens it and its Nerd Font icon.
 type entry struct{ id, label, note, key, icon string }
 
@@ -464,8 +461,7 @@ func (m *model) choose(id string) tea.Cmd {
 			case "logs":
 				return runTerm("查看日志", logs)
 			case "self-update":
-				// -E under sudo: a proxy in the environment reaches install.sh's downloads too
-				return tea.Exec(termRun(func() error { return system("sh", "-c", "curl -fsSL "+installURL+" | sh") }), func(err error) tea.Msg {
+				return tea.Exec(termRun(func() error { return Main([]string{"update"}, os.Stdout) }), func(err error) tea.Msg {
 					if err != nil {
 						return doneMsg{"更新 Connaio", err}
 					}
@@ -807,13 +803,13 @@ func box(w, h int, title, keys, body string, pad int) string {
 	edge := fg(cBorder)
 	label := func(s string, st lipgloss.Style, l, r string) string {
 		if s == "" || lipgloss.Width(s)+5 > w {
-			return edge.Render(l + strings.Repeat("─", w-2) + r)
+			return edge.Render(l + strings.Repeat("─", max(0, w-2)) + r)
 		}
-		return edge.Render(l+"─") + st.Render(" "+s+" ") + edge.Render(strings.Repeat("─", w-5-lipgloss.Width(s))+r)
+		return edge.Render(l+"─") + st.Render(" "+s+" ") + edge.Render(strings.Repeat("─", max(0, w-5-lipgloss.Width(s)))+r)
 	}
-	body = lipgloss.NewStyle().MaxWidth(w - 2 - 2*pad).Render(body) // cut, not wrapped: a wrapped line would push the rest down
+	body = lipgloss.NewStyle().MaxWidth(max(0, w-2-2*pad)).Render(body) // cut, not wrapped: a wrapped line would push the rest down
 	sides := lipgloss.NewStyle().Border(lipgloss.RoundedBorder(), false, true).BorderForeground(cBorder).
-		Padding(0, pad).Width(w - 2).Height(h - 2).MaxHeight(h - 2)
+		Padding(0, pad).Width(max(0, w-2)).Height(max(0, h-2)).MaxHeight(max(0, h-2))
 	return label(title, fg(cTitle).Bold(true), "╭", "╮") + "\n" + sides.Render(body) + "\n" + label(keys, dim, "╰", "╯")
 }
 
@@ -891,10 +887,10 @@ func (m model) statusline() string {
 	right := edge("\ue0b6", cAccent, cSurface) + lipgloss.NewStyle().Foreground(cBase).Background(cAccent).Bold(true).Render(" Connaio") + fg(cAccent).Render("▌")
 	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 { // no room for the name: the state cut to the screen, the band still to its edge
-		left, right = trim(left, m.w-1), fg(cSurface).Render("▌")
-		gap = m.w - lipgloss.Width(left) - 1
+		left, right = trim(left, max(0, m.w-1)), fg(cSurface).Render("▌")
+		gap = max(0, m.w-lipgloss.Width(left)-1)
 	}
-	return left + band.Render(strings.Repeat(" ", gap)) + right // the band across the screen, as wide as the panes
+	return left + band.Render(strings.Repeat(" ", max(0, gap))) + right // the band across the screen, as wide as the panes
 }
 
 // summary is the status line: the service's state and the core's, its mode and profile.

@@ -1,4 +1,4 @@
-# Builds the macOS (12+, Apple silicon) .dmg on macos-latest: Connaio.app with connaio-core inside,
+# Builds the macOS (15+, Apple silicon) .dmg on macos-latest: Connaio.app with connaio-core inside,
 # signed with the Apple Development identity in the secrets (ad-hoc without), attached to the release of a pushed tag.
 name: macos
 
@@ -42,7 +42,7 @@ jobs:
         working-directory: Connaio
         run: |
           wails3 task darwin:package:dmg
-          version=$(git describe --tags --abbrev=0 | sed 's/^v//')
+          version=$(if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then echo "${GITHUB_REF_NAME#v}"; else git describe --tags --abbrev=0 | sed 's/^v//'; fi)
           mv bin/Connaio.dmg "bin/Connaio-$version-macos-arm64.dmg"
 
       - name: Test against the built core

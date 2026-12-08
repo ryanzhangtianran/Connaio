@@ -56,7 +56,7 @@ function EventsButton() {
         <span>{label}</span>
       </button>
       {open && createPortal(
-        <div className="menu events-menu" onClick={(e) => { e.stopPropagation(); e.nativeEvent.stopPropagation(); }}>
+        <div className="menu events-menu" onClick={(e) => e.stopPropagation()}>
           <div className="events-head"><span>事件</span>{list.length > 0 && <button className="link" onClick={clear}>清除</button>}</div>
           {list.length === 0 && <div className="muted event-text">暂无事件</div>}
           {[...list].reverse().map((ev, i) => (

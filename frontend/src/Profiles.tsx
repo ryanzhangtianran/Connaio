@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Clipboard } from "@wailsio/runtime";
 import { CoreService, ProfileService, SettingsService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import type { Offer, Profiles as ProfilesData, Resource } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
@@ -7,155 +7,11 @@ import { ago, errText, plain, sizeText, words } from "./format";
 import { on, useConfirm } from "./hooks";
 import Dialog from "./Dialog";
 import { Icon } from "./icons";
-import { highlightYaml } from "./yamlHighlight";
+import { highlightYaml, parseOutline } from "./yamlHighlight";
 
 const host = (url: string) => { try { return new URL(url).host; } catch { return url; } };
 const LINE_H = 20; // must match .config-editor line-height in style.css
-
-type TocItem = { label: string; line: number; offset: number; endOffset: number };
-type TocSection = TocItem & { id: string; count?: number; children: TocItem[] };
-
-const unquote = (s: string) => (s.length >= 2 && ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'")) ? s.slice(1, -1) : s);
-
-// parseOutline builds a Clash/Mihomo YAML table of contents with exact line and character offsets.
-function parseOutline(text: string): TocSection[] {
-  if (!text) return [];
-  const rawLines = text.split("\n");
-  const lines: { clean: string; line: number; offset: number; endOffset: number }[] = [];
-  let pos = 0;
-  for (let i = 0; i < rawLines.length; i++) {
-    const raw = rawLines[i];
-    const clean = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
-    lines.push({ clean, line: i, offset: pos, endOffset: pos + clean.length });
-    pos += raw.length + 1;
-  }
-
-  const nextContent = (from: number) => {
-    for (let j = from + 1; j < lines.length; j++) {
-      const t = lines[j].clean.trim();
-      if (t && !t.startsWith("#")) return j;
-    }
-    return -1;
-  };
-
-  // collect top-level keys (column 0, not comments/list items/document markers)
-  const topKeys: { idx: number; key: string; val: string }[] = [];
-  const topRe = /^((?:"[^"]+"|'[^']+'|[A-Za-z0-9_.\-$@]+))\s*:(?:\s*(.*))?$/;
-  for (let i = 0; i < lines.length; i++) {
-    const s = lines[i].clean;
-    if (!s || s[0] === " " || s[0] === "\t" || s[0] === "#" || s[0] === "-" || s === "---" || s === "...") continue;
-    const m = topRe.exec(s);
-    if (!m) continue;
-    const key = unquote(m[1]);
-    const val = (m[2] ?? "").replace(/\s+#.*$/, "").trim();
-    topKeys.push({ idx: i, key, val });
-  }
-
-  const sections: (TocSection & { _scalar?: boolean; _firstKey?: string })[] = [];
-  const namedSeq = new Set(["proxies", "proxy-groups", "prepend-proxies", "prepend-proxy-groups", "listeners", "tunnels", "reverse-tunnels"]);
-  const mapChildren = new Set(["proxy-providers", "rule-providers", "sub-rules"]);
-  const countOnly = new Set(["rules", "prepend-rules", "append-rules", "hosts"]);
-  const nameInFlow = /\bname\s*:\s*(?:"([^"]+)"|'([^']+)'|([^,}#]+))/;
-  const nameInBlock = /^\s+name\s*:\s*(?:"([^"]+)"|'([^']+)'|([^#]+))/;
-
-  for (let k = 0; k < topKeys.length; k++) {
-    const { idx, key, val } = topKeys[k];
-    const endIdx = k + 1 < topKeys.length ? topKeys[k + 1].idx : lines.length;
-    const nj = nextContent(idx);
-    const nextClean = nj >= 0 && nj < endIdx ? lines[nj].clean : "";
-    const hasBlockBody = !!nextClean && (/^\s/.test(nextClean) || /^-\s/.test(nextClean) || nextClean === "-");
-    const isSection = hasBlockBody || val === "" || /^[&|>[{]/.test(val);
-    const cur = lines[idx];
-
-    if (!isSection) {
-      const prev = sections[sections.length - 1];
-      if (prev?._scalar) {
-        prev.count = (prev.count ?? 1) + 1;
-      } else {
-        sections.push({
-          id: `scalar:${idx}`,
-          label: sections.length === 0 ? "基本配置" : "其他配置",
-          line: cur.line,
-          offset: cur.offset,
-          endOffset: cur.endOffset,
-          count: 1,
-          children: [],
-          _scalar: true,
-          _firstKey: key,
-        });
-      }
-      continue;
-    }
-
-    const lower = key.toLowerCase();
-    const children: TocItem[] = [];
-    let count = 0;
-
-    if (namedSeq.has(lower)) {
-      let itemIndent = -1;
-      for (let j = idx + 1; j < endIdx; j++) {
-        const s = lines[j].clean;
-        const m = /^(\s*)-\s*(.*)$/.exec(s);
-        if (!m) continue;
-        const indent = m[1].length;
-        if (itemIndent < 0) itemIndent = indent;
-        if (indent !== itemIndent) continue;
-        count++;
-        let label = "";
-        const fm = nameInFlow.exec(m[2]);
-        if (fm) {
-          label = (fm[1] ?? fm[2] ?? fm[3] ?? "").trim();
-        } else {
-          for (let p = j + 1; p < endIdx; p++) {
-            const ps = lines[p].clean;
-            const trimmed = ps.trim();
-            if (!trimmed || trimmed.startsWith("#")) continue;
-            const lead = ps.length - ps.trimStart().length;
-            if (lead <= itemIndent) break;
-            const bm = nameInBlock.exec(ps);
-            if (bm) { label = (bm[1] ?? bm[2] ?? bm[3] ?? "").trim(); break; }
-          }
-        }
-        if (label) children.push({ label, line: lines[j].line, offset: lines[j].offset, endOffset: lines[j].endOffset });
-      }
-    } else if (mapChildren.has(lower)) {
-      let keyIndent = -1;
-      const childRe = /^(\s+)((?:"[^"]+"|'[^']+'|[^:\s#][^:#]*?))\s*:/;
-      for (let j = idx + 1; j < endIdx; j++) {
-        const s = lines[j].clean;
-        if (!s.trim() || s.trimStart().startsWith("#")) continue;
-        const m = childRe.exec(s);
-        if (!m) continue;
-        const indent = m[1].length;
-        if (keyIndent < 0) keyIndent = indent;
-        if (indent !== keyIndent) continue;
-        count++;
-        children.push({ label: unquote(m[2].trim()), line: lines[j].line, offset: lines[j].offset, endOffset: lines[j].endOffset });
-      }
-    } else if (countOnly.has(lower)) {
-      for (let j = idx + 1; j < endIdx; j++) {
-        const t = lines[j].clean.trim();
-        if (!t || t.startsWith("#")) continue;
-        if (lower.endsWith("rules") ? t.startsWith("-") : t.includes(":")) count++;
-      }
-    }
-
-    sections.push({
-      id: `${key}:${idx}`,
-      label: key,
-      line: cur.line,
-      offset: cur.offset,
-      endOffset: cur.endOffset,
-      count: count > 0 ? count : undefined,
-      children,
-    });
-  }
-
-  return sections.map((s) => {
-    if (s._scalar && s.count === 1 && s._firstKey) return { id: s.id, label: s._firstKey, line: s.line, offset: s.offset, endOffset: s.endOffset, children: [] };
-    return { id: s.id, label: s.label, line: s.line, offset: s.offset, endOffset: s.endOffset, count: s.count, children: s.children };
-  });
-}
+const normalizeLF = (s: string) => s.replace(/\r\n?/g, "\n");
 
 // lineOf returns the 0-based line number of character offset pos in text.
 function lineOf(text: string, pos: number) {
@@ -220,10 +76,12 @@ export default function Profiles() {
     let cancelled = false;
     setLoadingContent(true);
     ProfileService.BuiltContent(activeId)
-      .then((text) => {
+      .then((raw) => {
         if (cancelled) return;
+        const text = normalizeLF(raw);
         setBuilt({ id: activeId, text });
         setDrafts((d) => (d[activeId] === text ? (({ [activeId]: _, ...rest }) => rest)(d) : d));
+        setError((err) => (err.key === "content" ? { key: "", text: "" } : err));
       })
       .catch((e) => { if (!cancelled) setError({ key: "content", text: errText(e, "读取配置失败") }); })
       .finally(() => { if (!cancelled) setLoadingContent(false); });
@@ -246,8 +104,9 @@ export default function Profiles() {
     });
   };
 
-  const toc = useMemo(() => parseOutline(text), [text]);
-  const highlighted = useMemo(() => highlightYaml(text, search), [text, search]);
+  const deferredText = useDeferredValue(text);
+  const deferredSearch = useDeferredValue(search);
+  const toc = useMemo(() => parseOutline(deferredText), [deferredText]);
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q || !text) return [] as number[];
@@ -262,6 +121,8 @@ export default function Profiles() {
     }
     return out;
   }, [text, search]);
+  const activeMatchOffset = matchIdx >= 0 && matchIdx < matches.length ? matches[matchIdx] : -1;
+  const highlighted = useMemo(() => highlightYaml(deferredText, deferredSearch, activeMatchOffset), [deferredText, deferredSearch, activeMatchOffset]);
 
   useEffect(() => { setMatchIdx(-1); }, [search, activeId]);
   useEffect(() => {
@@ -282,14 +143,18 @@ export default function Profiles() {
   const syncScroll = (ta: HTMLTextAreaElement) => {
     const hl = hlRef.current;
     if (hl) { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; }
-    setActiveLine(Math.floor((ta.scrollTop + 14) / LINE_H));
+    if (!showToc) return;
+    const nextLine = Math.floor((ta.scrollTop + 14) / LINE_H);
+    setActiveLine((prev) => (prev === nextLine ? prev : nextLine));
   };
 
-  const jumpTo = (line: number, offset: number, endOffset: number) => {
+  const jumpTo = (line: number, offset: number, endOffset: number, focus = true) => {
     const ta = editorRef.current;
     if (!ta) return;
-    ta.focus();
-    ta.setSelectionRange(offset, endOffset);
+    if (focus) {
+      ta.focus();
+      ta.setSelectionRange(offset, endOffset);
+    }
     const top = Math.max(0, line * LINE_H - 8);
     ta.scrollTop = top;
     if (hlRef.current) { hlRef.current.scrollTop = top; hlRef.current.scrollLeft = ta.scrollLeft; }
@@ -307,7 +172,7 @@ export default function Profiles() {
       : (matchIdx + delta + matches.length) % matches.length;
     setMatchIdx(next);
     const pos = matches[next];
-    jumpTo(lineOf(text, pos), pos, pos + search.trim().length);
+    jumpTo(lineOf(text, pos), pos, pos + search.trim().length, false);
   };
 
   const run = (key: string, action: () => Promise<unknown>) => {
@@ -328,7 +193,13 @@ export default function Profiles() {
     if (!dirty || busy) return;
     const id = activeId, next = text;
     run("content", () => ProfileService.SetBuiltContent(id, next).then(() => {
-      setDrafts((d) => { const n = { ...d }; delete n[id]; return n; });
+      setBuilt({ id, text: next });
+      setDrafts((d) => {
+        if (d[id] !== next) return d;
+        const n = { ...d };
+        delete n[id];
+        return n;
+      });
       setRev((n) => n + 1);
       loadResources();
     }));
@@ -351,7 +222,7 @@ export default function Profiles() {
 
   return (
     <>
-      <section className="card bento-card compact-bento profiles-list-card">
+      <section className="card bento-card compact-bento">
         <div className="bento-head">
           <span className="card-title t-sky"><Icon name="profiles" className="card-icon" />配置列表</span>
           <div className="actions">
@@ -418,7 +289,7 @@ export default function Profiles() {
           )}
           <span className="grow" />
           <div className="actions">
-            <button className="btn small-btn" disabled={!text || !!busy} onClick={() => run("format", () => ProfileService.Format(text).then(setText))}>格式化</button>
+            <button className="btn small-btn" disabled={!text || !!busy} onClick={() => run("format", () => ProfileService.Format(text).then((f) => setText(normalizeLF(f))))}>格式化</button>
             <button className="btn small-btn" disabled={!dirty || !!busy} onClick={() => setDrafts((d) => { const n = { ...d }; delete n[activeId]; return n; })}>还原</button>
             <button className="btn small-btn primary" disabled={!dirty || !!busy} onClick={saveContent}>
               {busy === "content" ? "应用中…" : "保存并应用"}
@@ -468,6 +339,7 @@ export default function Profiles() {
               className="code config-editor"
               spellCheck={false}
               wrap="off"
+              readOnly={busy === "content"}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onEditorKeyDown}

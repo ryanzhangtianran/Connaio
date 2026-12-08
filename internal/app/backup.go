@@ -61,8 +61,12 @@ func writeBackup(dir string, w io.Writer) error {
 	return z.Close()
 }
 
-// maxBackupFile caps each entry read from a backup: a profile is kilobytes, a crafted zip unbounded.
-const maxBackupFile = 32 << 20
+// maxBackupFile caps each entry read from a backup; maxBackupTotal and maxBackupFiles guard against zip bombs.
+const (
+	maxBackupFile  = 32 << 20
+	maxBackupTotal = 128 << 20
+	maxBackupFiles = 256
+)
 
 // restoreBackup puts a backup's files in dir: it checks every entry before writing any, then swaps
 // profiles/ whole (the old one goes, so a profile the backup lacks doesn't linger) and settings.json.
@@ -71,7 +75,11 @@ func restoreBackup(dir string, data []byte) error {
 	if err != nil {
 		return errors.New("不是 Connaio 的备份文件")
 	}
+	if len(z.File) > maxBackupFiles {
+		return errors.New("备份包含的文件过多")
+	}
 	files := map[string][]byte{}
+	var total int64
 	for _, f := range z.File {
 		if !backupName(f.Name) {
 			return errors.New("不是 Connaio 的备份文件")
@@ -87,6 +95,10 @@ func restoreBackup(dir string, data []byte) error {
 		}
 		if len(b) > maxBackupFile {
 			return fmt.Errorf("备份中的 %s 过大", f.Name)
+		}
+		total += int64(len(b))
+		if total > maxBackupTotal {
+			return errors.New("备份解压后总大小超出限制")
 		}
 		files[f.Name] = b
 	}
@@ -150,6 +162,10 @@ func (s *SettingsService) ImportBackup() error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
+	}
+	if s.profiles != nil {
+		s.profiles.mu.Lock()
+		defer s.profiles.mu.Unlock()
 	}
 	if err := restoreBackup(s.core.core.Dir, data); err != nil {
 		return err
