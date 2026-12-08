@@ -248,26 +248,47 @@ if [ -z "$tarball" ]; then
   else
     curl -fL --progress-bar -o "$tmp/connaio.tar.gz" "$url" || fail "下载失败"
   fi
+  is_sha256() {
+    [ "${#1}" -eq 64 ] || return 1
+    case "$1" in *[!0-9a-fA-F]*) return 1 ;; *) return 0 ;; esac
+  }
   if [ "${CONNAIO_SKIP_VERIFY:-0}" != 1 ]; then
     doing 校验 "SHA-256"
-    want=$(curl -fsSL "$url.sha256" 2>/dev/null | awk '{print $1}' | tr -d '[:space:]' || true)
-    if [ -z "$want" ]; then
-      want=$(curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/ryanzhangtianran/Connaio/releases/tags/$tag" 2>/dev/null \
-        | tr '\n' ' ' | sed -n "s/.*\"name\"[[:space:]]*:[[:space:]]*\"$asset\"[^}]*\"digest\"[[:space:]]*:[[:space:]]*\"sha256:\\([0-9a-fA-F]\\{64\\}\\)\".*/\\1/p" | head -n 1 || true)
+    want=$(curl -fsSL --connect-timeout 10 --max-time 20 "$url.sha256" 2>/dev/null | awk '{print $1; exit}' | tr -d '[:space:]' || true)
+    if ! is_sha256 "$want"; then
+      want=$(curl -fsSL --connect-timeout 10 --max-time 20 "https://github.com/ryanzhangtianran/Connaio/releases/download/$tag/$asset.sha256" 2>/dev/null | awk '{print $1; exit}' | tr -d '[:space:]' || true)
     fi
-    case "$want" in
-      [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]*)
-        if command -v sha256sum >/dev/null 2>&1; then
-          got=$(sha256sum "$tmp/connaio.tar.gz" | awk '{print $1}')
-        elif command -v shasum >/dev/null 2>&1; then
-          got=$(shasum -a 256 "$tmp/connaio.tar.gz" | awk '{print $1}')
-        else
-          fail "缺少 sha256sum / shasum，无法校验安装包（设置 CONNAIO_SKIP_VERIFY=1 可跳过）"
-        fi
-        [ "$(printf %s "$got" | tr 'A-Z' 'a-z')" = "$(printf %s "$want" | tr 'A-Z' 'a-z')" ] || fail "安装包 SHA-256 校验失败（实际 $got，预期 $want）"
-        ;;
-      *) fail "无法获取安装包 SHA-256 校验值（设置 CONNAIO_SKIP_VERIFY=1 可跳过）" ;;
-    esac
+    if ! is_sha256 "$want"; then
+      want=$(curl -fsSL --connect-timeout 10 --max-time 20 -H "Accept: application/vnd.github+json" "https://api.github.com/repos/ryanzhangtianran/Connaio/releases/tags/$tag" 2>/dev/null \
+        | awk -v asset="$asset" -v RS=',' '
+          /"name"[ \t\r\n]*:[ \t\r\n]*"/ {
+            v = $0
+            sub(/.*"name"[ \t\r\n]*:[ \t\r\n]*"/, "", v)
+            sub(/".*/, "", v)
+            found = (v == asset)
+          }
+          found && /"digest"[ \t\r\n]*:[ \t\r\n]*"sha256:/ {
+            v = $0
+            sub(/.*"digest"[ \t\r\n]*:[ \t\r\n]*"sha256:/, "", v)
+            sub(/".*/, "", v)
+            print v
+            exit
+          }
+          found && /"browser_download_url"[ \t\r\n]*:/ { found = 0 }
+        ' | tr -d '[:space:]' || true)
+    fi
+    if is_sha256 "$want"; then
+      if command -v sha256sum >/dev/null 2>&1; then
+        got=$(sha256sum "$tmp/connaio.tar.gz" | awk '{print $1}')
+      elif command -v shasum >/dev/null 2>&1; then
+        got=$(shasum -a 256 "$tmp/connaio.tar.gz" | awk '{print $1}')
+      else
+        fail "缺少 sha256sum / shasum，无法校验安装包（设置 CONNAIO_SKIP_VERIFY=1 可跳过）"
+      fi
+      [ "$(printf %s "$got" | tr 'A-Z' 'a-z')" = "$(printf %s "$want" | tr 'A-Z' 'a-z')" ] || fail "安装包 SHA-256 校验失败（实际 $got，预期 $want）"
+    else
+      fail "无法获取安装包 SHA-256 校验值（设置 CONNAIO_SKIP_VERIFY=1 可跳过）"
+    fi
   fi
   say "$G" ✓ 下载 "Connaio ${tag#v}（linux-$arch）"
   tarball=$tmp/connaio.tar.gz
