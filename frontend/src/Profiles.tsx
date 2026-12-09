@@ -328,13 +328,11 @@ export default function Profiles() {
           {isActive && (
             <div className="seg config-seg" role="tablist" aria-label="配置视图">
               <button type="button" role="tab" aria-selected={!showingOverride} className={!showingOverride ? "on" : ""} onClick={() => setViewMode("merged")}>完整配置</button>
-              <button type="button" role="tab" aria-selected={showingOverride} className={showingOverride ? "on" : ""} onClick={() => setViewMode("override")}>
-                本机覆写{overrideSaved.trim() !== "" && <i className="ov-dot" aria-hidden="true" />}
-              </button>
+              <button type="button" role="tab" aria-selected={showingOverride} className={showingOverride ? "on" : ""} onClick={() => setViewMode("override")}>本机覆写</button>
             </div>
           )}
           {!showingOverride && overriddenLines.size > 0 && (
-            <button type="button" className="btn small-btn config-ov-pill" title="定位到下一处本机覆写" onClick={jumpNextOverride}>
+            <button type="button" className="btn small-btn config-ov-pill" onClick={jumpNextOverride}>
               <i className="ov-dot" aria-hidden="true" />覆写 {overriddenLines.size} 行
             </button>
           )}
@@ -376,7 +374,7 @@ export default function Profiles() {
                         onClick={() => jumpTo(s.line, s.offset, s.endOffset)}>
                         <span className="toc-label">{s.label}</span>
                         <span className="toc-meta">
-                          {hasOv && <i className="ov-dot" title="包含本机覆写" />}
+                          {hasOv && <i className="ov-dot" aria-hidden="true" />}
                           {s.count !== undefined && <span className="toc-count">{s.count}</span>}
                         </span>
                       </button>

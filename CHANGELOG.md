@@ -2,6 +2,15 @@
 
 历史版本已整合为里程碑小版本。每个版本末尾的链接指向对应的 GitHub Release，可下载各平台安装包。
 
+## 2.4.3 · 配置排版与目录顺序优化
+
+- **配置格式化与目录排序**：
+  - 统一配置编辑器与格式化功能按逻辑顺序重排顶层配置：将 `mixed-port`、`allow-lan`、`mode`、`ipv6`、`unified-delay` 等基础标量项聚在最顶部的「基本配置」，随后依次排列 `capture`、`tun`、`dns`、`sniffer`、`proxies`、`proxy-providers`、`proxy-groups`、`reverse-tunnels`、`rule-providers`、`rules`，目录顺序同步更清晰。
+  - 节点与策略组内部将 `name`、`type`、`server`、`port` 置顶，`dns` 与 `capture` 内部按逻辑排序；统一 2 空格缩进，并在顶层分段以及 `proxies`、`proxy-groups`、`rule-providers` 等多行条目之间自动插入空行分隔（单行列表保持紧凑）。
+  - 移除「本机覆写」标签上的黄点及多余悬停提示，保持工具栏简洁。
+
+[下载 2.4.3](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.4.3)
+
 ## 2.4.2 · 配置编辑器覆写可视化与对齐修复
 
 - **统一配置编辑器**：

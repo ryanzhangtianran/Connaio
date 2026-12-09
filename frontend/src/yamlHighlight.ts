@@ -474,8 +474,10 @@ export function combineOverrideParts(clash: string, connaio: string): string {
     }
   }
   const out: string[] = [];
-  for (const k of order) {
-    const b = byKey.get(k)!;
+  for (let i = 0; i < order.length; i++) {
+    const b = byKey.get(order[i])!;
+    const prev = i > 0 ? byKey.get(order[i - 1])! : null;
+    if (prev && (prev.body.length > 0 || b.body.length > 0)) out.push("");
     out.push(...b.leadComments, b.header, ...b.body);
   }
   return out.length ? out.join("\n") + "\n" : "";

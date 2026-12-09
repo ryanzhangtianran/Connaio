@@ -58,7 +58,14 @@ func (s *Store) BuildFor(id string, enhanced bool) ([]byte, error) {
 	if tunnels, ok := cfg["reverse-tunnels"].([]any); ok {
 		cfg["reverse-tunnels"] = slices.DeleteFunc(slices.Clone(tunnels), func(t any) bool { m, _ := t.(map[string]any); return m["type"] != "wireguard" })
 	}
-	return yaml.Marshal(cfg)
+	b, err := yaml.Marshal(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if f, err := Format(string(b)); err == nil {
+		return []byte(f), nil
+	}
+	return b, nil
 }
 
 // EditableFor returns the YAML shown in the unified config editor for profile id.
@@ -89,7 +96,14 @@ func (s *Store) EditableFor(id string, enhanced bool) ([]byte, error) {
 	if tunnels, ok := cfg["reverse-tunnels"].([]any); ok {
 		cfg["reverse-tunnels"] = slices.DeleteFunc(slices.Clone(tunnels), func(t any) bool { m, _ := t.(map[string]any); return m["type"] != "wireguard" })
 	}
-	return yaml.Marshal(cfg)
+	b, err := yaml.Marshal(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if f, err := Format(string(b)); err == nil {
+		return []byte(f), nil
+	}
+	return b, nil
 }
 
 func stripLoginMarks(cfg map[string]any) {

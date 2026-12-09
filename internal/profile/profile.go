@@ -350,26 +350,19 @@ func formatted(content []byte) []byte {
 	return content
 }
 
-// Format re-indents YAML to two spaces per level, keeping comments, order and quoting.
 // FormatBlock is Format with every non-empty list and mapping one item per line, for the
 // override editor, whose content the GUI writes.
 func FormatBlock(text string) (string, error) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
-		return "", err
-	}
-	blockStyle(&doc)
-	b, err := yaml.Marshal(&doc)
-	return string(b), err
-}
-
-func Format(text string) (string, error) {
 	if strings.TrimSpace(text) == "" {
 		return "", nil
 	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
-		return "", fmt.Errorf("不是有效的 YAML: %w", err)
+		return "", err
+	}
+	blockStyle(&doc)
+	if len(doc.Content) > 0 && doc.Content[0].Kind == yaml.MappingNode && !hasAlias(&doc) {
+		reorderConfigRoot(doc.Content[0])
 	}
 	var b strings.Builder
 	enc := yaml.NewEncoder(&b)
@@ -377,7 +370,10 @@ func Format(text string) (string, error) {
 	if err := enc.Encode(&doc); err != nil {
 		return "", err
 	}
-	return b.String(), enc.Close()
+	if err := enc.Close(); err != nil {
+		return "", err
+	}
+	return addReadableSpacing(b.String()), nil
 }
 
 func parseMap(b []byte) (map[string]any, error) {

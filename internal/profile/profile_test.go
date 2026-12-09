@@ -507,7 +507,7 @@ func TestFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "dns:\n  enable: true # on\n  nameserver: [1.1.1.1]\nrules:\n  - MATCH,DIRECT\n"
+	want := "dns:\n  enable: true # on\n  nameserver: [1.1.1.1]\n\nrules:\n  - MATCH,DIRECT\n"
 	if got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
@@ -516,6 +516,70 @@ func TestFormat(t *testing.T) {
 	}
 	if got, _ := Format("  \n"); got != "" {
 		t.Fatalf("blank formats to %q", got)
+	}
+
+	// Logical section order, grouped scalars, leading proxy keys, blank lines between multi-line items, idempotent.
+	messy := `unified-delay: true
+rules:
+  - DOMAIN,a.com,DIRECT
+  - MATCH,DIRECT
+allow-lan: false
+proxies:
+  - udp: true
+    name: GIA
+    type: vless
+    server: example.com
+  - udp: true
+    name: HOME
+    type: vless
+    server: home.example.com
+mixed-port: 7890
+dns:
+  prefer-h3: true
+  enable: true
+capture:
+  processes:
+    - ghostty
+  mode: process-tun
+`
+	f1, err := Format(messy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOrdered := `mixed-port: 7890
+allow-lan: false
+unified-delay: true
+
+capture:
+  mode: process-tun
+  processes:
+    - ghostty
+
+dns:
+  enable: true
+  prefer-h3: true
+
+proxies:
+  - name: GIA
+    type: vless
+    server: example.com
+    udp: true
+
+  - name: HOME
+    type: vless
+    server: home.example.com
+    udp: true
+
+rules:
+  - DOMAIN,a.com,DIRECT
+  - MATCH,DIRECT
+`
+	if f1 != wantOrdered {
+		t.Fatalf("ordered format:\ngot:\n%s\nwant:\n%s", f1, wantOrdered)
+	}
+	f2, err := Format(f1)
+	if err != nil || f2 != f1 {
+		t.Fatalf("Format must be idempotent:\n%s\nvs\n%s (err=%v)", f2, f1, err)
 	}
 }
 
