@@ -626,11 +626,19 @@ tr.muted td.rule-actions { text-decoration: none; }
 .profiles-page .config-card { flex: 1; min-height: 160px; }
 .profiles-page .config-card > .bento-inset:last-child { margin-bottom: -14px; }
 .profiles-page .config-card > .plist-error { margin: 0 -18px -14px; }
-.config-head { justify-content: flex-start; gap: 6px; }
-.config-head .config-seg { height: 24px; padding: 2px; border-radius: 6px; align-items: center; }
-.config-head .config-seg button { height: 20px; padding: 0 9px; font-size: 11px; border-radius: 4px; display: inline-flex; align-items: center; gap: 5px; }
+.config-head { justify-content: flex-start; align-items: center; gap: 8px; }
+.config-head .card-title { line-height: 24px; }
+.config-toc-btn {
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; color: var(--text-2); cursor: pointer;
+}
+.config-toc-btn:hover { background: var(--hover); color: var(--text); }
+.config-toc-btn.on { background: var(--active); color: var(--accent); }
+.config-head .config-seg { height: 24px; padding: 2px; border-radius: 6px; display: inline-flex; align-items: center; }
+.config-head .config-seg button { height: 20px; padding: 0 9px; font-size: 12px; line-height: 1; border-radius: 4px; display: inline-flex; align-items: center; gap: 5px; }
 .ov-dot { display: inline-block; width: 6px; height: 6px; border-radius: 999px; background: var(--warn); flex: none; }
-.config-search { flex: 0 1 180px; min-width: 96px; height: 24px; font-size: 12px; }
+.config-search { flex: 0 1 180px; min-width: 96px; height: 24px; padding-block: 0; border-radius: 6px; font-size: 12px; line-height: 22px; }
 .config-hits { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .config-split { flex: 1; min-height: 0; display: flex; overflow: hidden; }
 .config-toc {
@@ -644,7 +652,7 @@ tr.muted td.rule-actions { text-decoration: none; }
 .toc-item.active { background: var(--active); }
 .toc-item.active .toc-label { font-weight: 500; color: var(--accent); }
 .toc-caret {
-  width: 18px; height: 22px; flex: none; border: 0; background: none; padding: 0;
+  width: 18px; height: 24px; flex: none; border: 0; background: none; padding: 0;
   display: grid; place-items: center; cursor: pointer;
 }
 .toc-caret::before {
@@ -654,8 +662,8 @@ tr.muted td.rule-actions { text-decoration: none; }
 .toc-caret.open::before { transform: rotate(90deg); margin-left: 0; margin-top: 3px; }
 .toc-spacer { width: 18px; flex: none; }
 .toc-btn {
-  flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  border: 0; background: none; padding: 4px 6px 4px 2px; text-align: left; font-size: 12px; cursor: pointer;
+  flex: 1; min-width: 0; height: 24px; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  border: 0; background: none; padding: 0 6px 0 2px; text-align: left; font-size: 12px; line-height: 24px; cursor: pointer;
 }
 .toc-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toc-meta { flex: none; display: inline-flex; align-items: center; gap: 6px; }

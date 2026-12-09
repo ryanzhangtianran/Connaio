@@ -316,13 +316,15 @@ export default function Profiles() {
       <section className="card bento-card config-card">
         <div className="bento-head config-head">
           <span className="card-title t-indigo"><Icon name="edit" className="card-icon" />配置文件</span>
+          <button type="button" className={`config-toc-btn ${showToc ? "on" : ""}`} title={showToc ? "收起目录" : "展开目录"} aria-label={showToc ? "收起目录" : "展开目录"} aria-pressed={showToc} onClick={() => setShowToc((v) => !v)}>
+            <Icon name="sidebar" className="btn-icon" />
+          </button>
           {isActive && (
             <div className="seg config-seg" role="tablist" aria-label="配置视图">
               <button type="button" role="tab" aria-selected={!showingOverride} className={!showingOverride ? "on" : ""} onClick={() => setViewMode("merged")}>完整配置</button>
               <button type="button" role="tab" aria-selected={showingOverride} className={showingOverride ? "on" : ""} onClick={() => setViewMode("override")}>本机覆写</button>
             </div>
           )}
-          <button className={`btn small-btn ${showToc ? "on" : ""}`} onClick={() => setShowToc((v) => !v)}>目录</button>
           <input data-search className="dash-search config-search" placeholder="搜索内容" value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); jumpMatch(e.shiftKey ? -1 : 1); } }} />
