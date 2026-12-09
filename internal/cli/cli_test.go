@@ -16,6 +16,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -543,7 +544,10 @@ func TestMenuAligned(t *testing.T) {
 			m.vp.SetContent(renderHelp(m.innerW()))
 			screens := map[string]string{"viewport": m.View()}
 
-			m.list = serviceList(0)
+			m.list = &listView{
+				header: "TUN 模式    开启",
+				items:  []listItem{{label: "接管全部流量"}, {label: "关闭全部接管"}},
+			}
 			screens["list"] = m.View()
 
 			m.list = nil
@@ -576,6 +580,24 @@ func TestMenuAligned(t *testing.T) {
 				for r := cardTop + 1; r < cardBot; r++ {
 					if ansi.Cut(lines[r], pad, pad+1) != "│" || ansi.Cut(lines[r], rightEdge, rightEdge+1) != "│" {
 						t.Errorf("%v tab=%d %s line %d: side borders misaligned: %q", size, tab, name, r, lines[r])
+					}
+				}
+				if name == "list" && m.gutter() == 2 && m.innerH() >= 8 {
+					textCol := pad + 1 + m.cardPadX() + m.gutter()
+					bodyRow := cardTop + 1 + m.cardPadY()
+					for _, check := range []struct {
+						row    int
+						prefix string
+					}{
+						{bodyRow, "TUN 模式"},
+						{bodyRow + 2, "───"},
+						{bodyRow + 4, "接管全部流量"},
+						{bodyRow + 6, "关闭全部接管"},
+					} {
+						got := ansi.Cut(lines[check.row], textCol, textCol+ansi.StringWidth(check.prefix))
+						if got != check.prefix {
+							t.Errorf("%v list row %d col %d = %q, want %q (line %q)", size, check.row, textCol, got, check.prefix, lines[check.row])
+						}
 					}
 				}
 			}
@@ -619,5 +641,44 @@ func TestResources(t *testing.T) {
 	}
 	if !slices.Equal(*calls, want) {
 		t.Fatalf("calls = %v, want %v", *calls, want)
+	}
+}
+
+func TestUniqueCallIDs(t *testing.T) {
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Args struct {
+				CallID string `json:"call-id"`
+			} `json:"args"`
+		}
+		b, _ := io.ReadAll(r.Body)
+		if err := json.Unmarshal(b, &req); err != nil {
+			t.Errorf("unmarshal: %v", err)
+		}
+		mu.Lock()
+		if seen[req.Args.CallID] {
+			t.Errorf("duplicate call-id: %q", req.Args.CallID)
+		}
+		seen[req.Args.CallID] = true
+		mu.Unlock()
+		io.WriteString(w, "{}")
+	}))
+	defer srv.Close()
+	c := &client{base: srv.URL, token: "tok", http: srv.Client()}
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := c.call(nil, "CoreService.Status"); err != nil {
+				t.Errorf("call failed: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	if len(seen) != 16 {
+		t.Fatalf("unique call-ids = %d, want 16", len(seen))
 	}
 }

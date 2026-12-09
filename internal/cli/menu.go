@@ -237,12 +237,21 @@ func (m model) cardPadY() int {
 
 func (m model) cardPadX() int {
 	if m.frameW() >= 36 {
-		return 2
+		return 1
 	}
-	return 1
+	return 0
 }
 
-func (m model) innerW() int { return max(m.frameW()-2-2*m.cardPadX(), 8) }
+func (m model) cardBodyW() int { return max(m.frameW()-2-2*m.cardPadX(), 10) }
+
+func (m model) gutter() int {
+	if m.cardBodyW() >= 20 {
+		return 2
+	}
+	return 0
+}
+
+func (m model) innerW() int { return max(m.cardBodyW()-2*m.gutter(), 8) }
 func (m model) innerH() int { return max(m.cardOuterH()-2-2*m.cardPadY(), 1) }
 
 func (m *model) layout() {
@@ -703,11 +712,43 @@ func readConnections(session uint64) tea.Cmd {
 		if err != nil {
 			return connectionsMsg{session, renderOffline(err)}
 		}
-		var out bytes.Buffer
-		if err := run(c, "connections", nil, false, "", &out); err != nil {
+		var conns []struct {
+			Process, App, Source, Host, Port, Rule, Chain string
+			Upload, Download                              int64
+		}
+		if err := c.call(&conns, "CoreService.Connections"); err != nil {
 			return connectionsMsg{session, renderOffline(err)}
 		}
-		return connectionsMsg{session, styleOutput(unruled(out.String()))}
+		if len(conns) == 0 {
+			return connectionsMsg{session, dim.Render("当前没有连接")}
+		}
+		rows := make([][]string, 0, len(conns))
+		for _, x := range conns {
+			rows = append(rows, []string{
+				cmp.Or(x.App, x.Process, x.Source, "—"),
+				x.Host + ":" + x.Port,
+				cmp.Or(x.Rule, "—"),
+				cmp.Or(x.Chain, "DIRECT"),
+				"↑" + size(x.Upload) + " ↓" + size(x.Download),
+			})
+		}
+		return connectionsMsg{session, renderTable(
+			[]string{"应用", "目标", "规则", "策略", "流量"},
+			rows,
+			func(col int, val string) string {
+				switch col {
+				case 1:
+					return fg(cText).Render(val)
+				case 3:
+					if val == "DIRECT" {
+						return fg(cOK).Render(val)
+					}
+					return fg(cAccent).Render(val)
+				default:
+					return dim.Render(val)
+				}
+			},
+		)}
 	}
 }
 
@@ -716,11 +757,36 @@ func loadProfiles(sess uint64) tea.Cmd {
 	if err != nil {
 		return showOffline(sess, err)
 	}
-	var out bytes.Buffer
-	if err := run(c, "profiles", nil, false, "", &out); err != nil {
+	var ps struct {
+		Current  string
+		Profiles []profileEntry
+	}
+	if err := c.call(&ps, "ProfileService.Profiles"); err != nil {
 		return showOffline(sess, err)
 	}
-	header := styleOutput(unruled(out.String()))
+	var rows [][]string
+	for _, p := range ps.Profiles {
+		mark, source := "  ", "本地"
+		if p.URL != "" {
+			source = hostOf(p.URL)
+		}
+		if p.ID == ps.Current {
+			mark = "* "
+		}
+		rows = append(rows, []string{mark + p.Name, source, p.UpdatedAt.Local().Format("2006-01-02 15:04")})
+	}
+	header := ""
+	if len(rows) > 0 {
+		header = renderTable(nil, rows, func(col int, val string) string {
+			if col == 0 {
+				if strings.HasPrefix(val, "* ") {
+					return fg(cOK).Bold(true).Render("● ") + fg(cText).Bold(true).Render(val[2:])
+				}
+				return fg(cText).Render(val)
+			}
+			return dim.Render(val)
+		})
+	}
 	items := []listItem{
 		{label: "使用配置", value: "use"},
 		{label: "更新订阅", value: "update"},
@@ -837,11 +903,31 @@ func loadVPN(sess uint64) tea.Cmd {
 	if err != nil {
 		return showOffline(sess, err)
 	}
-	var out bytes.Buffer
-	if err := run(c, "vpns", nil, false, "", &out); err != nil {
+	vpns, err := listVPNs(c)
+	if err != nil {
 		return showOffline(sess, err)
 	}
-	header := styleOutput(unruled(out.String()))
+	var rows [][]string
+	for _, v := range vpns {
+		rows = append(rows, []string{
+			fmt.Sprint(v.Proxy["name"]),
+			fmt.Sprint(v.Proxy["type"]),
+			cmp.Or(vpnLabel[v.State], v.State, "—"),
+		})
+	}
+	header := dim.Render("暂无 VPN")
+	if len(rows) > 0 {
+		header = renderTable(nil, rows, func(col int, val string) string {
+			switch col {
+			case 0:
+				return fg(cText).Render(val)
+			case 2:
+				return styleValue(val)
+			default:
+				return dim.Render(val)
+			}
+		})
+	}
 	items := []listItem{
 		{label: "登录 VPN", value: "login"},
 		{label: "断开 VPN", value: "logout"},
@@ -1176,7 +1262,7 @@ func (m model) tabsView() string {
 
 // cardView renders the main rounded workspace card using Lip Gloss native RoundedBorder.
 func (m model) cardView() string {
-	iw, ih := m.innerW(), m.innerH()
+	bw, iw, ih, g := m.cardBodyW(), m.innerW(), m.innerH(), m.gutter()
 	borderColor := cBorder
 	if m.form != nil {
 		borderColor = cAccent
@@ -1190,9 +1276,9 @@ func (m model) cardView() string {
 			lines = append(lines, renderSubHeader(m.subTit, "Esc 取消", iw), "")
 		}
 		lines = append(lines, strings.Split(m.form.View(), "\n")...)
-		body = fitLines(lines, iw, ih)
+		body = indentLines(lines, g, bw, ih)
 	case m.list != nil:
-		body = m.list.render(iw, ih)
+		body = m.list.render(bw, iw, ih, g)
 	default:
 		var lines []string
 		if m.subTit != "" && ih > 3 {
@@ -1200,7 +1286,7 @@ func (m model) cardView() string {
 		}
 		wrapped := lipgloss.NewStyle().Width(iw).Render(m.vp.View())
 		lines = append(lines, strings.Split(wrapped, "\n")...)
-		body = fitLines(lines, iw, ih)
+		body = indentLines(lines, g, bw, ih)
 	}
 
 	st := lipgloss.NewStyle().
@@ -1210,6 +1296,22 @@ func (m model) cardView() string {
 		Width(m.frameW() - 2).
 		Height(m.cardOuterH() - 2)
 	return st.Render(body)
+}
+
+func indentLines(lines []string, gutter, bw, h int) string {
+	pad := strings.Repeat(" ", gutter)
+	out := make([]string, 0, h)
+	for i := 0; i < len(lines) && len(out) < h; i++ {
+		if lines[i] == "" {
+			out = append(out, strings.Repeat(" ", bw))
+		} else {
+			out = append(out, padRight(pad+lines[i], bw))
+		}
+	}
+	for len(out) < h {
+		out = append(out, strings.Repeat(" ", bw))
+	}
+	return strings.Join(out, "\n")
 }
 
 func renderSubHeader(leftText, hint string, w int) string {
@@ -1222,19 +1324,23 @@ func renderSubHeader(leftText, hint string, w int) string {
 	return trim(l, w)
 }
 
-// render draws a strictly column-aligned list inside w×h.
-func (l *listView) render(w, h int) string {
+// render draws a strictly column-aligned list inside bw×h, with ▎ placed in the left gutter so
+// header text, divider, selected rows, and unselected rows all start on the exact same column.
+func (l *listView) render(bw, iw, h, gutter int) string {
+	pad := strings.Repeat(" ", gutter)
 	var top []string
 	if l.header != "" {
-		top = append(top, strings.Split(l.header, "\n")...)
-		top = append(top, "", fg(cBorder).Render(strings.Repeat("─", w)), "")
+		for _, hl := range strings.Split(l.header, "\n") {
+			top = append(top, padRight(pad+hl, bw))
+		}
+		top = append(top, "", padRight(pad+fg(cBorder).Render(strings.Repeat("─", iw)), bw), "")
 	}
 	if l.subtitle != "" {
 		hint := ""
 		if l.onBack != nil {
 			hint = "Esc 返回"
 		}
-		top = append(top, renderSubHeader(l.subtitle, hint, w), "")
+		top = append(top, padRight(pad+renderSubHeader(l.subtitle, hint, iw), bw), "")
 	}
 
 	avail := max(h-len(top), 1)
@@ -1262,7 +1368,7 @@ func (l *listView) render(w, h int) string {
 	for _, it := range l.items {
 		maxLabel = max(maxLabel, ansi.StringWidth(it.label))
 	}
-	labelCol := min(maxLabel+3, max(w/2, 12))
+	labelCol := min(maxLabel+3, max(iw/2, 12))
 
 	lines := append([]string{}, top...)
 	end := min(l.offset+visible, len(l.items))
@@ -1273,22 +1379,20 @@ func (l *listView) render(w, h int) string {
 				break
 			}
 		}
-		lines = append(lines, renderListRow(l.items[i], i == l.cursor, labelCol, w))
+		lines = append(lines, renderListRow(l.items[i], i == l.cursor, labelCol, iw, bw, gutter))
 	}
-	return fitLines(lines, w, h)
+	return fitLines(lines, bw, h)
 }
 
-func renderListRow(it listItem, selected bool, labelCol, w int) string {
-	// Prefix is always 2 cells wide so every item aligns strictly on column 0.
+func renderListRow(it listItem, selected bool, labelCol, iw, bw, gutter int) string {
 	badgeW := ansi.StringWidth(it.badge)
 	labelW := ansi.StringWidth(it.label)
 
-	// Content budget: [2 prefix] [labelCol] [desc] [2 gap + badge]
 	rightBudget := 0
 	if badgeW > 0 {
 		rightBudget = badgeW + 2
 	}
-	descBudget := max(w-2-labelCol-rightBudget, 0)
+	descBudget := max(iw-labelCol-rightBudget, 0)
 	desc := it.desc
 	if descBudget == 0 {
 		desc = ""
@@ -1302,8 +1406,8 @@ func renderListRow(it listItem, selected bool, labelCol, w int) string {
 		labelW = ansi.StringWidth(label)
 	}
 	padAfterLabel := max(labelCol-labelW, 1)
-	used := 2 + labelW + padAfterLabel + ansi.StringWidth(desc)
-	padBeforeBadge := max(w-used-badgeW, 0)
+	used := labelW + padAfterLabel + ansi.StringWidth(desc)
+	padBeforeBadge := max(iw-used-badgeW, 0)
 
 	if selected {
 		bgSt := lipgloss.NewStyle().Background(cSel)
@@ -1314,16 +1418,20 @@ func renderListRow(it listItem, selected bool, labelCol, w int) string {
 			dSt = bgSt.Foreground(cOK).Bold(true)
 		}
 		bSt := bgSt.Foreground(cmp.Or(it.badgeColor, cAccent)).Bold(true)
-		row := pSt.Render("▎ ") +
+		prefix := ""
+		if gutter >= 2 {
+			prefix = pSt.Render("▎ ")
+		}
+		row := prefix +
 			lSt.Render(label) +
 			bgSt.Render(strings.Repeat(" ", padAfterLabel)) +
 			dSt.Render(desc) +
 			bgSt.Render(strings.Repeat(" ", padBeforeBadge)) +
 			bSt.Render(it.badge)
-		if rem := w - lipgloss.Width(row); rem > 0 {
+		if rem := bw - lipgloss.Width(row); rem > 0 {
 			row += bgSt.Render(strings.Repeat(" ", rem))
 		}
-		return trim(row, w)
+		return trim(row, bw)
 	}
 
 	dSt := dim
@@ -1331,13 +1439,13 @@ func renderListRow(it listItem, selected bool, labelCol, w int) string {
 		dSt = fg(cOK)
 	}
 	bSt := fg(cmp.Or(it.badgeColor, cMuted))
-	row := "  " +
+	row := strings.Repeat(" ", gutter) +
 		fg(cText).Render(label) +
 		strings.Repeat(" ", padAfterLabel) +
 		dSt.Render(desc) +
 		strings.Repeat(" ", padBeforeBadge) +
 		bSt.Render(it.badge)
-	return padRight(row, w)
+	return padRight(row, bw)
 }
 
 func fitLines(lines []string, w, h int) string {
@@ -1454,6 +1562,44 @@ func errLine(err error) string {
 	return out
 }
 
+func renderTable(headers []string, rows [][]string, styleCell func(col int, val string) string) string {
+	cols := len(headers)
+	for _, r := range rows {
+		cols = max(cols, len(r))
+	}
+	widths := make([]int, cols)
+	for i, h := range headers {
+		widths[i] = max(widths[i], ansi.StringWidth(h))
+	}
+	for _, r := range rows {
+		for i, c := range r {
+			widths[i] = max(widths[i], ansi.StringWidth(c))
+		}
+	}
+	var lines []string
+	if len(headers) > 0 {
+		var b strings.Builder
+		for i, h := range headers {
+			b.WriteString(dim.Bold(true).Render(h))
+			if i < len(headers)-1 {
+				b.WriteString(strings.Repeat(" ", widths[i]-ansi.StringWidth(h)+3))
+			}
+		}
+		lines = append(lines, b.String(), "")
+	}
+	for _, r := range rows {
+		var b strings.Builder
+		for i, c := range r {
+			b.WriteString(styleCell(i, c))
+			if i < len(r)-1 {
+				b.WriteString(strings.Repeat(" ", widths[i]-ansi.StringWidth(c)+3))
+			}
+		}
+		lines = append(lines, b.String())
+	}
+	return strings.Join(lines, "\n")
+}
+
 func styleOutput(text string) string {
 	if text == "" {
 		return ""
@@ -1467,13 +1613,7 @@ func styleOutput(text string) string {
 			lines[i] = fg(cOK).Bold(true).Render("● ") + fg(cText).Bold(true).Render(l[2:])
 			continue
 		}
-		if idx := strings.Index(l, "   "); idx > 0 && !strings.HasPrefix(l, " ") {
-			key := l[:idx]
-			rest := l[idx:]
-			trimmed := strings.TrimLeft(rest, " ")
-			gap := rest[:len(rest)-len(trimmed)]
-			lines[i] = dim.Render(key) + gap + styleValue(trimmed)
-		}
+		lines[i] = fg(cText).Render(l)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -1555,7 +1695,10 @@ func summary() head {
 		Running bool
 		Version string
 	}
-	if c.call(&st, "CoreService.Status") != nil || !st.Running {
+	if err := c.call(&st, "CoreService.Status"); err != nil {
+		return h
+	}
+	if !st.Running {
 		h.mode, h.color = "内核未运行", cErr
 		return h
 	}

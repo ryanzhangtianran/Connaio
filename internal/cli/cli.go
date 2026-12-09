@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
@@ -85,12 +86,15 @@ type client struct {
 	http        *http.Client
 }
 
+var callSeq atomic.Uint64
+
 // call calls svc+method with args into out: a string result comes as text, the rest as JSON.
 func (c *client) call(out any, method string, args ...any) error {
 	if args == nil {
 		args = []any{}
 	}
-	body, err := json.Marshal(map[string]any{"object": 0, "method": 0, "args": map[string]any{"call-id": "cli", "methodName": svc + method, "args": args}})
+	id := fmt.Sprintf("cli-%d-%d", os.Getpid(), callSeq.Add(1))
+	body, err := json.Marshal(map[string]any{"object": 0, "method": 0, "args": map[string]any{"call-id": id, "methodName": svc + method, "args": args}})
 	if err != nil {
 		return err
 	}
