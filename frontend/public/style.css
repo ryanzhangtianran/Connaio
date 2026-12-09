@@ -630,8 +630,6 @@ tr.muted td.rule-actions { text-decoration: none; }
 .config-head .config-seg { height: 24px; padding: 2px; border-radius: 6px; align-items: center; }
 .config-head .config-seg button { height: 20px; padding: 0 9px; font-size: 11px; border-radius: 4px; display: inline-flex; align-items: center; gap: 5px; }
 .ov-dot { display: inline-block; width: 6px; height: 6px; border-radius: 999px; background: var(--warn); flex: none; }
-.config-ov-pill { gap: 5px; color: var(--t-amber); border-color: color-mix(in srgb, var(--warn) 36%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, var(--card)); }
-.config-ov-pill:hover { background: color-mix(in srgb, var(--warn) 16%, var(--card)); }
 .config-search { flex: 0 1 180px; min-width: 96px; height: 24px; font-size: 12px; }
 .config-hits { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .config-split { flex: 1; min-height: 0; display: flex; overflow: hidden; }

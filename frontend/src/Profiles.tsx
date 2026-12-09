@@ -33,7 +33,6 @@ export default function Profiles() {
   const [baseContent, setBaseContent] = useState<{ id: string; text: string }>({ id: "", text: "" });
   const [overrideSaved, setOverrideSaved] = useState("");
   const [viewMode, setViewMode] = useState<"merged" | "override">("merged");
-  const [ovJumpIdx, setOvJumpIdx] = useState(-1);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [rev, setRev] = useState(0); // bumped when settings/overrides change so the merged config refreshes
   const [loadingContent, setLoadingContent] = useState(false);
@@ -164,7 +163,6 @@ export default function Profiles() {
   const highlighted = useMemo(() => highlightYaml(deferredText, deferredSearch, activeMatchOffset), [deferredText, deferredSearch, activeMatchOffset]);
 
   useEffect(() => { setMatchIdx(-1); }, [search, draftKey]);
-  useEffect(() => { setOvJumpIdx(-1); }, [activeId, overriddenRanges.length]);
   useEffect(() => {
     if (scrollRef.current) { scrollRef.current.scrollTop = 0; scrollRef.current.scrollLeft = 0; }
     setActiveLine(0);
@@ -199,13 +197,6 @@ export default function Profiles() {
       if (scrollRef.current) scrollRef.current.scrollTop = top;
     });
     setActiveLine(line);
-  };
-
-  const jumpNextOverride = () => {
-    if (!overriddenRanges.length) return;
-    const next = (ovJumpIdx + 1) % overriddenRanges.length;
-    setOvJumpIdx(next);
-    jumpTo(overriddenRanges[next].start, 0, 0, false);
   };
 
   const jumpMatch = (delta: number) => {
@@ -330,11 +321,6 @@ export default function Profiles() {
               <button type="button" role="tab" aria-selected={!showingOverride} className={!showingOverride ? "on" : ""} onClick={() => setViewMode("merged")}>完整配置</button>
               <button type="button" role="tab" aria-selected={showingOverride} className={showingOverride ? "on" : ""} onClick={() => setViewMode("override")}>本机覆写</button>
             </div>
-          )}
-          {!showingOverride && overriddenLines.size > 0 && (
-            <button type="button" className="btn small-btn config-ov-pill" onClick={jumpNextOverride}>
-              <i className="ov-dot" aria-hidden="true" />覆写 {overriddenLines.size} 行
-            </button>
           )}
           <button className={`btn small-btn ${showToc ? "on" : ""}`} onClick={() => setShowToc((v) => !v)}>目录</button>
           <input data-search className="dash-search config-search" placeholder="搜索内容" value={search}
