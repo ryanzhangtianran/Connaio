@@ -122,10 +122,16 @@ func TestToken(t *testing.T) {
 		t.Errorf("wrong token: %v %q", err, out.String())
 	}
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "web-token"), []byte("tok\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "token"), []byte("tok\n"), 0o600)
 	out.Reset()
 	if err := Main([]string{"mode", "--addr", addr, "--data-dir", dir}, &out); err != nil {
 		t.Errorf("token from the data directory: %q %v", out.String(), err)
+	}
+	legDir := t.TempDir()
+	os.WriteFile(filepath.Join(legDir, "web-token"), []byte("tok\n"), 0o600)
+	out.Reset()
+	if err := Main([]string{"mode", "--addr", addr, "--data-dir", legDir}, &out); err != nil {
+		t.Errorf("legacy web-token fallback: %q %v", out.String(), err)
 	}
 }
 
@@ -237,8 +243,8 @@ func TestDisplayWidth(t *testing.T) {
 	}
 }
 
-// TestMenu: the start screen and the status line come first, s opens the status; a node and a mode picked in its forms
-// reach the same calls as the commands.
+// TestMenu: the start screen and header load first; switching tabs by letter or Tab reaches
+// status, nodes, and mode actions cleanly.
 func TestMenu(t *testing.T) {
 	addr, calls := fake(t, map[string]string{
 		"CoreService.Status": `{"running":true,"version":"1.19.32"}`,
@@ -252,38 +258,35 @@ func TestMenu(t *testing.T) {
 	var m tea.Model = newModel()
 	m = feed(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
 	m = drive(t, m, m.Init())
-	if v := m.View(); !strings.Contains(v, "出站模式") || !strings.Contains(v, "规则") || !strings.Contains(v, "内核 1.19.32") {
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "出站模式") || !strings.Contains(v, "规则") || !strings.Contains(v, "内核 1.19.32") {
 		t.Fatalf("first screen:\n%s", v)
 	}
-	if m = feed(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")}); !strings.Contains(m.View(), "运行中（1.19.32）") {
-		t.Fatalf("s opened no status:\n%s", m.View())
+	if m = feed(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")}); !strings.Contains(ansi.Strip(m.View()), "运行中（1.19.32）") {
+		t.Fatalf("s opened no status:\n%s", ansi.Strip(m.View()))
 	}
 	key := func(k tea.KeyType) { m = feed(t, m, tea.KeyMsg{Type: k}) }
-	at := func(id string) { // the float closed, the cursor moved to the entry, then opened
-		key(tea.KeyEsc)
-		for m.(model).cursor != slices.IndexFunc(entries, func(e entry) bool { return e.id == id }) {
-			key(tea.KeyDown)
-		}
-		key(tea.KeyEnter)
-	}
-	at("nodes")
-	key(tea.KeyEnter) // the group: Proxy, the only one
-	key(tea.KeyDown)  // from A, the node in use, to B
-	key(tea.KeyEnter)
-	at("mode")
-	key(tea.KeyDown) // 全局
-	key(tea.KeyEnter)
-	at("nodes")
+	goTab := func(k string) { m = feed(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}) }
+
+	goTab("n")
 	key(tea.KeyEnter) // Proxy
-	key(tea.KeyUp)    // from A to 测试延迟, above the nodes
+	key(tea.KeyDown)  // A -> B
 	key(tea.KeyEnter)
-	at("nodes")
-	key(tea.KeyDown) // Sub: it picks by the network, so only 测试延迟 is offered
+	goTab("m")
+	key(tea.KeyDown) // 规则 -> 全局
+	key(tea.KeyEnter)
+	goTab("n")
+	key(tea.KeyEnter) // Proxy
+	key(tea.KeyUp)    // A -> 测试延迟
+	key(tea.KeyEnter)
+	goTab("n")
+	key(tea.KeyDown) // Sub
 	key(tea.KeyEnter)
 	key(tea.KeyEnter)
-	at("nodes")
-	if key(tea.KeyLeft); m.(model).form != nil { // ← in a list goes back to the menu
-		t.Error("← left the form open")
+	goTab("n")
+	key(tea.KeyEnter) // enter Proxy node list
+	key(tea.KeyLeft)  // ← in a sub-list goes back to groups
+	if m.(model).list == nil || m.(model).list.onBack != nil {
+		t.Error("← did not return from node sub-list to groups")
 	}
 	var got []string
 	for _, c := range *calls {
@@ -305,14 +308,13 @@ func TestMenuRefreshesConnections(t *testing.T) {
 	t.Setenv("CONNAIO_TOKEN", "tok")
 	m := newModel()
 	m.busy = false
-	m.cursor = slices.IndexFunc(entries, func(e entry) bool { return e.id == "connections" })
 	var screen tea.Model = m
 	screen, _ = screen.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	screen, load := screen.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	screen, load := screen.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c")})
 	first := load()
 	screen, tick := screen.Update(first)
-	if tick == nil || !strings.Contains(screen.View(), "first.example:443") {
-		t.Fatalf("initial connection list or refresh timer missing:\n%s", screen.View())
+	if tick == nil || !strings.Contains(ansi.Strip(screen.View()), "first.example:443") {
+		t.Fatalf("initial connection list or refresh timer missing:\n%s", ansi.Strip(screen.View()))
 	}
 
 	addr, _ = fake(t, map[string]string{
@@ -324,24 +326,23 @@ func TestMenuRefreshesConnections(t *testing.T) {
 		t.Fatal("refresh timer did not request connections")
 	}
 	screen, tick = screen.Update(load())
-	if tick == nil || !strings.Contains(screen.View(), "second.example:443") {
-		t.Fatalf("connection list did not refresh without a key press:\n%s", screen.View())
+	if tick == nil || !strings.Contains(ansi.Strip(screen.View()), "second.example:443") {
+		t.Fatalf("connection list did not refresh without a key press:\n%s", ansi.Strip(screen.View()))
 	}
 
 	screen, _ = screen.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	if _, cmd := screen.Update(connectionsTickMsg(first.(connectionsMsg).session)); cmd != nil {
-		t.Fatal("refresh continued after returning to the menu")
+		t.Fatal("refresh continued after leaving connections tab")
 	}
-	screen, _ = screen.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if next, cmd := screen.Update(first); cmd != nil || strings.Contains(next.View(), "first.example") {
+	screen, _ = screen.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c")})
+	if next, cmd := screen.Update(first); cmd != nil || strings.Contains(ansi.Strip(next.View()), "first.example") {
 		t.Fatal("a stale response replaced the new connection view")
 	}
 }
 
-// TestMenuNotHeldUp: with the core not answering, opening an entry returns at once, its choices
-// read off the loop; the window keeps taking keys.
+// TestMenuNotHeldUp: with the core not answering, switching tabs returns immediately and shows loading.
 func TestMenuNotHeldUp(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0") // takes connections, never answers
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,17 +351,14 @@ func TestMenuNotHeldUp(t *testing.T) {
 	t.Setenv("CONNAIO_TOKEN", "tok")
 	var m tea.Model = newModel()
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
-	m, _ = m.Update(contentMsg{"运行状态", ""})
-	for m.(model).cursor != slices.IndexFunc(entries, func(e entry) bool { return e.id == "nodes" }) {
-		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	}
+	m, _ = m.Update(contentMsg{session: 0, body: ""})
 	start := time.Now()
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
 	if d := time.Since(start); d > 200*time.Millisecond {
 		t.Fatalf("Update held up %v", d)
 	}
-	if !strings.Contains(m.View(), "读取中") {
-		t.Fatalf("no loading note:\n%s", m.View())
+	if !strings.Contains(ansi.Strip(m.View()), "读取中") {
+		t.Fatalf("no loading note:\n%s", ansi.Strip(m.View()))
 	}
 }
 
@@ -483,12 +481,9 @@ func TestProfileEditRemove(t *testing.T) {
 	t.Setenv("CONNAIO_TOKEN", "tok")
 	var m tea.Model = newModel()
 	m = feed(t, m, tea.WindowSizeMsg{Width: 120, Height: 40})
-	m = feed(t, m, contentMsg{"状态", ""}) // the first screen read: the menu takes keys
-	for m.(model).cursor != slices.IndexFunc(entries, func(e entry) bool { return e.id == "profiles" }) {
-		m = feed(t, m, tea.KeyMsg{Type: tea.KeyDown})
-	}
-	m = feed(t, m, tea.KeyMsg{Type: tea.KeyEnter})
-	for range 4 { // 使用配置 → … → 删除配置
+	m = feed(t, m, contentMsg{session: 0, body: ""})
+	m = feed(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+	for range 6 { // 使用配置 → … → 删除配置
 		m = feed(t, m, tea.KeyMsg{Type: tea.KeyDown})
 	}
 	m = feed(t, m, tea.KeyMsg{Type: tea.KeyEnter})
@@ -537,65 +532,92 @@ func TestTunUsers(t *testing.T) {
 	}
 }
 
-// TestMenuAligned: every line of the screen is the window's width, and every pane's edges run
-// straight down: the menu's, the content's, a form's, wide and narrow, with and without icons.
+// TestMenuAligned: every rendered line matches window width/height across sizes, and the rounded
+// card borders run straight down on both edges for viewport, list, and form views.
 func TestMenuAligned(t *testing.T) {
 	hd := head{mode: "规则", color: cAccent, parts: []part{{"服务", "运行中", cOK}, {"内核", "v1.19.32", ""}, {"配置", "机场A", ""}}}
-	for _, plain := range []bool{false, true} {
-		plainIcons = plain
-		for _, size := range [][2]int{{120, 34}, {80, 24}, {200, 50}, {90, 16}, {120, 23}, {120, 24}, {60, 10}, {40, 8}, {24, 6}} {
-			for _, cursor := range []int{2, len(entries) - 1} {
-				m := model{w: size[0], h: size[1], cursor: cursor, head: hd, vp: viewport.New(0, 0), title: "帮助"}
-				m.layout()
-				m.vp.SetContent(Usage)
-				screens := map[string]string{"menu": m.View()}
-				m.content = true
-				screens["content"] = m.View()
-				mode := "rule"
-				m.openForm("出站模式", nil, huh.NewSelect[string]().Options(huh.NewOption("规则", "rule"), huh.NewOption("全局", "global")).Value(&mode))
-				screens["form"] = m.View()
-				// the columns each pane's edges are in
-				edges := []int{0, m.w - 1}
-				if m.wide() {
-					edges = []int{0, menuWidth() - 1, menuWidth() + 1, m.w - 1}
+	for _, size := range [][2]int{{120, 34}, {80, 24}, {200, 50}, {90, 16}, {60, 12}, {40, 8}, {24, 6}} {
+		for _, tab := range []int{0, 4, len(tabs) - 1} {
+			m := model{w: size[0], h: size[1], tab: tab, head: hd, vp: viewport.New(0, 0)}
+			m.layout()
+			m.vp.SetContent(renderHelp(m.innerW()))
+			screens := map[string]string{"viewport": m.View()}
+
+			m.list = serviceList(0)
+			screens["list"] = m.View()
+
+			m.list = nil
+			val := ""
+			m.openForm("添加订阅", nil, huh.NewInput().Title("订阅地址").Value(&val))
+			screens["form"] = m.View()
+
+			pad := m.outerPadX()
+			rightEdge := pad + m.frameW() - 1
+			cardTop := m.topPad() + 1 + m.tabGap() + 1
+			cardBot := cardTop + m.cardOuterH() - 1
+
+			for name, v := range screens {
+				lines := strings.Split(ansi.Strip(v), "\n")
+				if len(lines) != m.h {
+					t.Errorf("%v tab=%d %s: %d lines, want %d", size, tab, name, len(lines), m.h)
+					continue
 				}
-				for name, v := range screens {
-					lines := strings.Split(ansi.Strip(v), "\n")
-					if len(lines) != m.h {
-						t.Errorf("%v plain=%v %s: %d lines", size, plain, name, len(lines))
-					}
-					for i, l := range lines {
-						if w := ansi.StringWidth(l); w != m.w {
-							t.Errorf("%v plain=%v %s line %d: width %d", size, plain, name, i, w)
-						}
-						if i == len(lines)-1 {
-							continue // the status line
-						}
-						for _, c := range edges {
-							if e := ansi.Cut(l, c, c+1); !strings.ContainsAny(e, "│╭╮╰╯") {
-								t.Errorf("%v plain=%v %s line %d: %q at column %d, not an edge", size, plain, name, i, e, c)
-							}
-						}
+				for i, l := range lines {
+					if w := ansi.StringWidth(l); w != m.w {
+						t.Errorf("%v tab=%d %s line %d: width %d, want %d: %q", size, tab, name, i, w, m.w, l)
 					}
 				}
-				// every entry on its own line, one after another, its key in the key column
-				rows := m.bodyHeight() - 2
-				if rows < len(entries) {
-					continue // the menu scrolls
+				if ansi.Cut(lines[cardTop], pad, pad+1) != "╭" || ansi.Cut(lines[cardTop], rightEdge, rightEdge+1) != "╮" {
+					t.Errorf("%v tab=%d %s: top border misaligned: %q", size, tab, name, lines[cardTop])
 				}
-				keyCol := m.w - 3
-				if m.wide() {
-					keyCol = menuWidth() - 3
+				if ansi.Cut(lines[cardBot], pad, pad+1) != "╰" || ansi.Cut(lines[cardBot], rightEdge, rightEdge+1) != "╯" {
+					t.Errorf("%v tab=%d %s: bottom border misaligned: %q", size, tab, name, lines[cardBot])
 				}
-				lines := strings.Split(ansi.Strip(screens["menu"]), "\n")
-				for i, e := range entries {
-					l := lines[1+i]
-					if !strings.Contains(ansi.Cut(l, 0, keyCol), e.label) || ansi.Cut(l, keyCol, keyCol+1) != e.key {
-						t.Errorf("%v plain=%v: %s not on line %d with its key in column %d: %q", size, plain, e.label, 1+i, keyCol, l)
+				for r := cardTop + 1; r < cardBot; r++ {
+					if ansi.Cut(lines[r], pad, pad+1) != "│" || ansi.Cut(lines[r], rightEdge, rightEdge+1) != "│" {
+						t.Errorf("%v tab=%d %s line %d: side borders misaligned: %q", size, tab, name, r, lines[r])
 					}
 				}
 			}
 		}
 	}
-	plainIcons = false
+}
+
+func TestResources(t *testing.T) {
+	addr, calls := fake(t, map[string]string{
+		"CoreService.Resources":      `[{"name":"ai_non_ip","kind":"rule","vehicle":"HTTP","count":42,"updatedAt":"2026-12-08T10:00:00Z"},{"name":"local_rules","kind":"rule","vehicle":"File","count":5}]`,
+		"CoreService.UpdateResource": `null`,
+		"CoreService.UpdateGeo":      `null`,
+	})
+	out, err := main(t, addr, "resources")
+	if err != nil || !strings.Contains(out, "ai_non_ip") || !strings.Contains(out, "42 条") {
+		t.Fatalf("resources: %q %v", out, err)
+	}
+	*calls = nil
+	out, err = main(t, addr, "resources", "update")
+	if err != nil || !strings.Contains(out, "已更新 1 个") {
+		t.Fatalf("resources update: %q %v", out, err)
+	}
+	out, err = main(t, addr, "resources", "update", "ai_non_ip")
+	if err != nil || !strings.Contains(out, "已更新 ai_non_ip") {
+		t.Fatalf("resources update ai_non_ip: %q %v", out, err)
+	}
+	if _, err := main(t, addr, "resources", "update", "local_rules"); err == nil {
+		t.Fatal("updating File resource should fail")
+	}
+	out, err = main(t, addr, "resources", "geo")
+	if err != nil || !strings.Contains(out, "GeoIP 数据库已更新") {
+		t.Fatalf("resources geo: %q %v", out, err)
+	}
+	want := []string{
+		`CoreService.Resources[]`,
+		`CoreService.UpdateResource["rule","ai_non_ip"]`,
+		`CoreService.Resources[]`,
+		`CoreService.UpdateResource["rule","ai_non_ip"]`,
+		`CoreService.Resources[]`,
+		`CoreService.UpdateGeo[]`,
+	}
+	if !slices.Equal(*calls, want) {
+		t.Fatalf("calls = %v, want %v", *calls, want)
+	}
 }

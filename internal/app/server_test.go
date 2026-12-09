@@ -15,7 +15,7 @@ func TestMigrateLegacyDataDir(t *testing.T) {
 	if err := os.MkdirAll(legacy, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(legacy, "web-token"), []byte("tok\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(legacy, "token"), []byte("tok\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -24,8 +24,8 @@ func TestMigrateLegacyDataDir(t *testing.T) {
 	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
 		t.Fatalf("legacy dir still exists: %v", err)
 	}
-	b, err := os.ReadFile(filepath.Join(target, "web-token"))
+	b, err := os.ReadFile(filepath.Join(target, "token"))
 	if err != nil || string(b) != "tok\n" {
-		t.Fatalf("migrated web-token = %q, %v", b, err)
+		t.Fatalf("migrated token = %q, %v", b, err)
 	}
 }

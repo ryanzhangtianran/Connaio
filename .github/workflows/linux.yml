@@ -92,8 +92,8 @@ jobs:
           for i in $(seq 30); do sudo curl -sf --unix-socket /var/lib/connaio-server/core.sock http://x/version && break; sleep 1; done
           echo
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:9090/wails/runtime)" = 401 # nothing without the token
-          token=$(sudo cat /var/lib/connaio-server/web-token)
-          test "$(curl -s -o /dev/null -w '%{http_code}' -b "connaio_token=$token" http://127.0.0.1:9090/)" = 404 # no web UI
+          token=$(sudo cat /var/lib/connaio-server/token)
+          test "$(curl -s -o /dev/null -w '%{http_code}' -b "connaio_token=$token" http://127.0.0.1:9090/)" = 404
           /opt/connaio/connaio status # its commands, without sudo: install.sh gave this user the token
           sudo journalctl -u connaio --no-pager | tail -n 20
       - name: Install it in a container, without systemd, on another address, and restart and stop it

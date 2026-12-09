@@ -20,7 +20,7 @@ import (
 )
 
 // Run is Connaio's: the app with no window, tray or desktop, driven by the command line through
-// --listen behind the access token (web.go), the core always this process's own child.
+// --listen behind the access token (api.go), the core always this process's own child.
 func Run(fs.FS, []byte) error {
 	// any first word is a command to the running instance, an unknown one an error: never a second
 	// instance started on the default data directory by a typo
@@ -37,7 +37,7 @@ func Run(fs.FS, []byte) error {
 	}
 	listen := flag.String("listen", "127.0.0.1:9090", "address the command line calls; 0.0.0.0:9090 to reach it from other machines")
 	dataDir := flag.String("data-dir", "", "data directory: profiles, override, settings (default: Connaio in the user's config directory)")
-	given := flag.String("token", "", "access token of the command line (default: made once, kept in the data directory as web-token)")
+	given := flag.String("token", "", "access token of the command line (default: made once, kept in the data directory as token)")
 	flag.Parse()
 	if *dataDir == "" { // asked only now: a systemd service has no $HOME, and gives --data-dir
 		configDir, err := os.UserConfigDir()
@@ -52,7 +52,7 @@ func Run(fs.FS, []byte) error {
 	if err != nil {
 		return err
 	}
-	token, err := webToken(*dataDir, *given)
+	token, err := apiToken(*dataDir, *given)
 	if err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func Run(fs.FS, []byte) error {
 		Assets:       application.AssetOptions{Handler: http.NotFoundHandler(), Middleware: innerOnly(secret)}, // the services alone, at /wails/runtime
 		Server:       application.ServerOptions{Host: "127.0.0.1", Port: port},
 	})
-	handler := webHandler(fmt.Sprintf("127.0.0.1:%d", port), token, secret)
+	handler := apiHandler(fmt.Sprintf("127.0.0.1:%d", port), token, secret)
 	// on the internet with --listen 0.0.0.0: a client stalling its headers is dropped
 	go func() {
 		log.Fatal((&http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}).Serve(front))
@@ -88,12 +88,12 @@ func Run(fs.FS, []byte) error {
 			log.Printf("WARNING: listening on non-loopback address %s over plaintext HTTP; place behind HTTPS/SSH tunnel if reachable outside trusted networks", *listen)
 		}
 	}
-	log.Printf("Connaio listening for the command line on %s, its access token in %s", *listen, filepath.Join(*dataDir, "web-token"))
+	log.Printf("Connaio listening for the command line on %s, its access token in %s", *listen, filepath.Join(*dataDir, "token"))
 	return app.Run()
 }
 
 // migrateLegacyDataDir moves the old connaio-web directory to connaio-server on first start after
-// an in-place upgrade (connaio update), preserving profiles, settings and web-token.
+// an in-place upgrade (connaio update), preserving profiles, settings and token.
 func migrateLegacyDataDir(dir string) {
 	if filepath.Base(dir) != "connaio-server" {
 		return

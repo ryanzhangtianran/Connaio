@@ -403,21 +403,27 @@ else
   logs="tail $data/connaio.log"
 fi
 i=0
-while [ ! -s "$data/web-token" ] && [ $i -lt 30 ]; do
+while [ ! -s "$data/token" ] && [ $i -lt 30 ]; do
   sleep 1
   i=$((i + 1))
 done
-[ -s "$data/web-token" ] || fail "服务未能启动，请查看日志：$logs"
+[ -s "$data/token" ] || fail "服务未能启动，请查看日志：$logs"
 
 # the user who ran sudo gets the token too, in their own config directory (where connaio's commands
 # look after the service's), so the commands work for them without sudo
 cli=connaio # run as root itself, as in a container, or this user's own: no sudo needed
 if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then cli="sudo connaio"; fi
-[ -n "$root" ] || install -m 600 "$data/web-token" "${conf%/*}/web-token"
+if [ -z "$root" ]; then
+  install -m 600 "$data/token" "${conf%/*}/token"
+  rm -f "${conf%/*}/web-token"
+fi
 if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && command -v getent >/dev/null 2>&1; then
   home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
   if [ -n "$home" ] && [ -d "$home" ] && sudo -u "$SUDO_USER" mkdir -p "$home/.config/Connaio"; then
-    install -m 600 -o "$SUDO_USER" "$data/web-token" "$home/.config/Connaio/web-token" && cli=connaio
+    if install -m 600 -o "$SUDO_USER" "$data/token" "$home/.config/Connaio/token"; then
+      rm -f "$home/.config/Connaio/web-token"
+      cli=connaio
+    fi
   fi
 fi
 

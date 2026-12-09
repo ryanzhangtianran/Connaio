@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"golang.org/x/term"
 )
 
@@ -29,9 +30,8 @@ import (
 // descriptions in one column by display width (a Chinese placeholder takes two).
 var Usage = usage(`用法：connaio [命令] [选项] [参数]
 
-在终端中不带参数时打开管理菜单；带选项时运行 Connaio（--listen 127.0.0.1:9090 --data-dir 目录 --token 令牌）。
-以下命令控制运行中的 Connaio，选项写在参数之前：--addr 地址（默认 127.0.0.1:9090）、
---token 令牌（默认读服务数据目录或 ~/.config/Connaio 中的 web-token）、--data-dir 目录。`, [][2]string{
+直接运行打开管理界面；带 --listen 时启动后台服务。
+选项：--addr 地址（默认 127.0.0.1:9090）、--token 令牌、--data-dir 目录。`, [][2]string{
 	{"status", "运行状态"},
 	{"mode [rule|global|direct]", "查看或切换出站模式"},
 	{"groups [-a]", "策略组及当前节点（-a 列出全部节点）"},
@@ -43,6 +43,7 @@ var Usage = usage(`用法：connaio [命令] [选项] [参数]
 	{"profile add <URL> [名称]", "添加订阅"},
 	{"profile edit <名称> <URL>", "修改订阅地址"},
 	{"profile remove <名称>", "删除配置"},
+	{"resources [update [名称]|geo]", "查看或更新规则集/节点集与 GeoIP 数据库"},
 	{"tunnels", "反向隧道"},
 	{"tunnel start|stop <名称>", "启动或停止隧道"},
 	{"vpns", "VPN 状态"},
@@ -145,14 +146,29 @@ func token(given, dir string) (string, error) {
 		}
 	}
 	var errs []error
+	perm, allNotExist := false, true
 	for _, d := range dirs {
-		b, err := os.ReadFile(filepath.Join(d, "web-token"))
-		if err == nil {
-			return strings.TrimSpace(string(b)), nil
+		for _, name := range []string{"token", "web-token"} {
+			b, err := os.ReadFile(filepath.Join(d, name))
+			if err == nil {
+				return strings.TrimSpace(string(b)), nil
+			}
+			if errors.Is(err, os.ErrPermission) {
+				perm = true
+			}
+			if !errors.Is(err, os.ErrNotExist) {
+				allNotExist = false
+			}
+			errs = append(errs, err)
 		}
-		errs = append(errs, err)
 	}
-	return "", fmt.Errorf("读不到访问令牌（试试 sudo，或用 --token 指定）：%w", errors.Join(errs...))
+	switch {
+	case perm:
+		return "", errors.New("无权限读取访问令牌（试试 sudo，或用 --token 指定）")
+	case allNotExist:
+		return "", errors.New("后台服务未启动（或通过 --token 指定访问令牌）")
+	}
+	return "", fmt.Errorf("读不到访问令牌：%w", errors.Join(errs...))
 }
 
 // Main runs one command, args after the command's name included, writing to out.
@@ -316,6 +332,19 @@ type profileEntry struct {
 	ID, Name, URL string
 	Interval      int // auto-update hours, kept as it is when the link is edited
 	UpdatedAt     time.Time
+}
+
+type group struct {
+	Name, Type, Now string
+	All             []struct {
+		Name  string
+		Delay int
+	}
+}
+
+type resourceEntry struct {
+	Name, Kind, Vehicle, UpdatedAt string
+	Count                          int
 }
 
 // vpnState is what the commands read of a VPN.
@@ -504,13 +533,7 @@ func run(c *client, name string, args []string, all bool, addr string, out io.Wr
 		}
 		return c.call(nil, "CoreService.SetMode", mode)
 	case "groups":
-		var groups []struct {
-			Name, Type, Now string
-			All             []struct {
-				Name  string
-				Delay int
-			}
-		}
+		var groups []group
 		if err := c.call(&groups, "CoreService.Groups"); err != nil {
 			return err
 		}
@@ -603,6 +626,75 @@ func run(c *client, name string, args []string, all bool, addr string, out io.Wr
 			return c.call(nil, "ProfileService.Edit", p.ID, p.Name, args[2], p.Interval)
 		}
 		return errors.New("用法：connaio " + form)
+	case "resources":
+		var res []resourceEntry
+		if len(args) == 1 && args[0] == "geo" {
+			if err := c.call(nil, "CoreService.UpdateGeo"); err != nil {
+				return err
+			}
+			fmt.Fprintln(out, "GeoIP 数据库已更新")
+			return nil
+		}
+		if err := c.call(&res, "CoreService.Resources"); err != nil {
+			return err
+		}
+		if len(args) == 0 {
+			if len(res) == 0 {
+				fmt.Fprintln(out, "暂无规则集或节点集")
+				return nil
+			}
+			for _, r := range res {
+				kind := "规则集"
+				unit := "条"
+				if r.Kind == "proxy" {
+					kind, unit = "节点集", "个"
+				}
+				src := r.Vehicle
+				if r.Vehicle == "HTTP" && r.UpdatedAt != "" {
+					if t, err := time.Parse(time.RFC3339Nano, r.UpdatedAt); err == nil {
+						src = t.Local().Format("2006-01-02 15:04")
+					}
+				}
+				tw.row(r.Name, kind, fmt.Sprintf("%d %s", r.Count, unit), src)
+			}
+			return nil
+		}
+		if args[0] != "update" || len(args) > 2 {
+			return errors.New("用法：connaio resources [update [名称]|geo]")
+		}
+		if len(args) == 2 {
+			target := args[1]
+			i := slices.IndexFunc(res, func(r resourceEntry) bool { return r.Name == target })
+			if i < 0 {
+				return fmt.Errorf("没有名为 %s 的规则集或节点集", target)
+			}
+			if res[i].Vehicle != "HTTP" {
+				return fmt.Errorf("%s 不是远程资源，无需更新", target)
+			}
+			if err := c.call(nil, "CoreService.UpdateResource", res[i].Kind, res[i].Name); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "已更新 %s\n", res[i].Name)
+			return nil
+		}
+		updated := 0
+		var errs []error
+		for _, r := range res {
+			if r.Vehicle != "HTTP" {
+				continue
+			}
+			if err := c.call(nil, "CoreService.UpdateResource", r.Kind, r.Name); err != nil {
+				errs = append(errs, fmt.Errorf("%s：%w", r.Name, err))
+				continue
+			}
+			updated++
+		}
+		if updated == 0 && len(errs) == 0 {
+			fmt.Fprintln(out, "没有可更新的远程规则集或节点集")
+			return nil
+		}
+		fmt.Fprintf(out, "已更新 %d 个规则集/节点集\n", updated)
+		return errors.Join(errs...)
 	case "tunnels":
 		var tunnels []struct {
 			Name, State, Error string
@@ -823,20 +915,7 @@ func (t *table) flush() {
 	t.rows = nil
 }
 
-// displayWidth is how many columns s takes in a terminal: two for East Asian wide characters.
-func displayWidth(s string) int {
-	n := 0
-	for _, r := range s {
-		switch {
-		case r >= 0x1100 && r <= 0x115F, r >= 0x2E80 && r <= 0xA4CF, r >= 0xAC00 && r <= 0xD7A3, r >= 0xF900 && r <= 0xFAFF,
-			r >= 0xFE30 && r <= 0xFE4F, r >= 0xFF00 && r <= 0xFF60, r >= 0xFFE0 && r <= 0xFFE6, r >= 0x1F300 && r <= 0x1FAFF, r >= 0x20000:
-			n += 2
-		default:
-			n++
-		}
-	}
-	return n
-}
+func displayWidth(s string) int { return ansi.StringWidth(s) }
 
 func enhancedLabel(mode string) string {
 	switch mode {

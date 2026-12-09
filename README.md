@@ -52,8 +52,8 @@ curl -fsSL https://connaio-dl.ryanzhangtianran.top/install.sh | sudo sh
 - 当前终端设置或取消代理变量：`connaio enable`、`connaio disable`（bash，安装后重新登录生效）。
 - 以 root 运行，可开启 TUN 模式（接管本机全部流量）；系统代理、开机启动、托盘等桌面功能不提供。
 - 也可从 Releases 下载 `Connaio-<版本>-linux-<架构>.tar.gz` 手动运行：`./connaio --listen 127.0.0.1:9090`。
-- 在终端中直接运行 `connaio` 打开全屏管理菜单：左边选功能（方向键、回车，或各项右侧的字母键），右边显示结果，底部状态栏显示出站模式、服务与内核状态；启停服务、查看日志、更新、切换节点与配置、登录 VPN 等都在其中。菜单图标需要终端使用 Nerd Font，否则可设置 `CONNAIO_ICONS=plain` 隐藏图标。
-- 命令行控制运行中的 Connaio。安装时执行 sudo 的用户会获得访问令牌（`~/.config/Connaio/web-token`），无需 sudo；其他用户需 sudo 或 `--token`：
+- 在终端中直接运行 `connaio` 打开全屏管理界面：顶部显示状态与标签页（`Tab` / `← →` / 数字键 / 字母键切换），启停服务、查看日志、更新、切换节点与配置、更新规则集、登录 VPN 等都在其中。
+- 命令行控制运行中的 Connaio。安装时执行 sudo 的用户会获得访问令牌（`~/.config/Connaio/token`），无需 sudo；其他用户需 sudo 或 `--token`：
 
   ```sh
   connaio status                 # 运行状态
@@ -70,10 +70,10 @@ curl -fsSL https://connaio-dl.ryanzhangtianran.top/install.sh | sudo sh
 
   ```sh
   sudo systemctl disable --now connaio
-  sudo rm -rf /opt/connaio /usr/local/bin/connaio /etc/default/connaio /etc/profile.d/connaio.sh /etc/systemd/system/connaio.service ~/.config/Connaio/web-token
+  sudo rm -rf /opt/connaio /usr/local/bin/connaio /etc/default/connaio /etc/profile.d/connaio.sh /etc/systemd/system/connaio.service ~/.config/Connaio/token
   ```
 
-  为当前用户安装的：`systemctl --user disable --now connaio`，再删除 `~/.local/share/connaio`、`~/.local/bin/connaio`、`~/.config/systemd/user/connaio.service`、`~/.config/Connaio/connaio.env` 与 `~/.config/Connaio/web-token`，以及 `~/.bashrc` / `~/.zshrc` 中 Connaio 的两行。
+  为当前用户安装的：`systemctl --user disable --now connaio`，再删除 `~/.local/share/connaio`、`~/.local/bin/connaio`、`~/.config/systemd/user/connaio.service`、`~/.config/Connaio/connaio.env` 与 `~/.config/Connaio/token`，以及 `~/.bashrc` / `~/.zshrc` 中 Connaio 的两行。
 
   配置与流量统计在数据目录（`/var/lib/connaio-server`，或为当前用户安装时的 `~/.local/share/connaio-server`），卸载时保留，不再需要时一并删除。
 

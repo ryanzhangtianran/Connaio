@@ -19,47 +19,43 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
-// entry is a line of the menu: the key that opens it and its Nerd Font icon.
-type entry struct{ id, label, note, key, icon string }
+// tabEntry defines a top-level tab in the gh-dash / mihomo-tui style navigation bar.
+type tabEntry struct {
+	id, label, key, num string
+}
 
-// entries in the order the work goes: the state, the routing, the profiles, the VPNs and tunnels,
-// TUN, then the service.
-var entries = []entry{
-	{"status", "状态", "内核、出站模式、配置与隧道", "s", "\uf0e4"},
-	{"mode", "出站模式", "规则、全局或直连", "m", "\uf074"},
-	{"nodes", "节点", "切换节点、测试延迟", "n", "\uf0ac"},
-	{"profiles", "配置", "使用、更新或添加订阅", "p", "\uf15c"},
-	{"vpn", "VPN", "登录或断开 VPN", "v", "\uf132"},
-	{"tun", "TUN", "接管全部或选中程序的流量", "t", "\uf0ec"},
-	{"tunnels", "反向隧道", "启动或停止隧道", "r", "\uf079"},
-	{"connections", "连接", "经 Connaio 的连接", "c", "\uf1e6"},
-	{"service", "服务", "启动、停止、日志与更新 Connaio", "d", "\uf013"},
-	{"help", "帮助", "命令行的全部命令", "?", "\uf059"},
-	{"quit", "退出", "", "q", "\uf011"},
+var tabs = []tabEntry{
+	{"status", "状态", "s", "1"},
+	{"mode", "出站模式", "m", "2"},
+	{"nodes", "节点", "n", "3"},
+	{"connections", "连接", "c", "4"},
+	{"profiles", "配置", "p", "5"},
+	{"vpn", "VPN", "v", "6"},
+	{"tun", "TUN", "t", "7"},
+	{"tunnels", "反向隧道", "r", "8"},
+	{"service", "服务", "d", "9"},
+	{"help", "帮助", "?", "0"},
 }
 
 const connectionsRefreshInterval = time.Second
 
-// plainIcons is CONNAIO_ICONS=plain, for a terminal without a Nerd Font: no icons, no rounded edges
-// on the status line.
-var plainIcons = os.Getenv("CONNAIO_ICONS") == "plain"
-
-// glyph is a Nerd Font glyph, or nothing under plainIcons.
-func glyph(s string) string {
-	if plainIcons {
-		return ""
-	}
-	return s
-}
-
-// the palette: catppuccin frappé, as homie's
+// Dracula+ harmonized palette on transparent terminal background.
 var (
-	cMuted, cBorder, cAccent, cTitle = lipgloss.Color("#a5adce"), lipgloss.Color("#737994"), lipgloss.Color("#85c1dc"), lipgloss.Color("#ca9ee6")
-	cOK, cWarn, cErr, cText          = lipgloss.Color("#a6d189"), lipgloss.Color("#e5c890"), lipgloss.Color("#e78284"), lipgloss.Color("#c6d0f5")
-	cBase, cSurface                  = lipgloss.Color("#232634"), lipgloss.Color("#414559")
-	modeColor                        = map[string]lipgloss.Color{"rule": cAccent, "global": cTitle, "direct": cOK}
+	cText   = lipgloss.Color("#f8f8f2")
+	cMuted  = lipgloss.Color("#8b92ab")
+	cBorder = lipgloss.Color("#44475a")
+	cSel    = lipgloss.Color("#3a3d52")
+	cAccent = lipgloss.Color("#8be9fd")
+	cTitle  = lipgloss.Color("#bd93f9")
+	cOK     = lipgloss.Color("#50fa7b")
+	cWarn   = lipgloss.Color("#f1fa8c")
+	cErr    = lipgloss.Color("#ff5555")
+	cBase   = lipgloss.Color("#282a36")
+
+	modeColor = map[string]lipgloss.Color{"rule": cAccent, "global": cTitle, "direct": cOK}
 
 	dim   = lipgloss.NewStyle().Foreground(cMuted)
 	theme = formTheme()
@@ -67,62 +63,93 @@ var (
 
 func fg(c lipgloss.Color) lipgloss.Style { return lipgloss.NewStyle().Foreground(c) }
 
-// formTheme is the forms' look from the palette: the whole form framed, no side bar on the fields.
+// formTheme styles huh text-input and confirm dialogs inside the rounded workspace card.
 func formTheme() *huh.Theme {
 	t := huh.ThemeBase()
-	t.Form.Base = lipgloss.NewStyle() // inside the content pane, framed already
+	t.Form.Base = lipgloss.NewStyle()
 	f := &t.Focused
 	f.Base, f.Card = lipgloss.NewStyle(), lipgloss.NewStyle()
-	f.Title = fg(cTitle).Bold(true)
+	f.Title = fg(cText).Bold(true)
 	f.Description = fg(cMuted)
-	f.SelectSelector = fg(cAccent).SetString("› ")
-	f.Option, f.UnselectedOption = fg(cText), fg(cText)
-	f.SelectedOption = fg(cAccent).Bold(true)
 	f.ErrorIndicator, f.ErrorMessage = fg(cErr).SetString(" *"), fg(cErr)
-	f.FocusedButton = lipgloss.NewStyle().Padding(0, 2).MarginRight(1).Foreground(cBase).Background(cAccent)
-	f.BlurredButton = lipgloss.NewStyle().Padding(0, 2).MarginRight(1).Foreground(cText).Background(cBorder)
+	f.FocusedButton = lipgloss.NewStyle().Padding(0, 2).MarginRight(1).Foreground(cBase).Background(cAccent).Bold(true)
+	f.BlurredButton = lipgloss.NewStyle().Padding(0, 2).MarginRight(1).Foreground(cMuted).Background(cSel)
 	f.Next = f.FocusedButton
 	f.TextInput.Cursor, f.TextInput.Prompt = fg(cAccent), fg(cAccent)
 	f.TextInput.Placeholder, f.TextInput.Text = fg(cMuted), fg(cText)
 	t.Blurred = t.Focused
 	t.Blurred.Title = fg(cMuted)
-	t.Blurred.SelectSelector = lipgloss.NewStyle().SetString("  ")
-	t.Help.ShortKey, t.Help.FullKey = fg(cText), fg(cText)
-	t.Help.ShortDesc, t.Help.FullDesc = fg(cMuted), fg(cMuted)
-	t.Help.ShortSeparator, t.Help.FullSeparator = fg(cBorder), fg(cBorder)
 	return t
 }
 
-// Menu is connaio run bare in a terminal: a full-screen menu, as homie's, the result of each entry
-// beside it, a status line under both; what runs the service (systemctl, sudo) gets the plain terminal while it runs.
+// Menu launches the interactive TUI when connaio is run without arguments in a terminal.
 func Menu(in io.Reader, out io.Writer) error {
 	last, err := tea.NewProgram(newModel(), tea.WithAltScreen(), tea.WithInput(in), tea.WithOutput(out)).Run()
 	if m, ok := last.(model); ok && m.updated && err == nil {
-		// the binary on disk is the new version now: it takes over, else this one would go on as the old
 		return syscall.Exec(exe(), os.Args, os.Environ())
 	}
 	return err
 }
 
+// listItem is a single row in a strictly column-aligned interactive list.
+type listItem struct {
+	label      string
+	desc       string
+	badge      string
+	badgeColor lipgloss.Color
+	value      string
+	index      int
+}
+
+// listView renders an optional status header + divider and a scrollable, aligned selectable list.
+type listView struct {
+	header   string
+	subtitle string
+	items    []listItem
+	cursor   int
+	offset   int
+	onSelect func(listItem) tea.Cmd
+	onBack   func() tea.Cmd
+}
+
 type model struct {
 	w, h    int
-	cursor  int
-	content bool   // narrow layout: the content pane is showing instead of the menu
-	title   string // the content pane's title
-	vp      viewport.Model
-	form    *huh.Form
-	submit  func() tea.Cmd
+	tab     int
+	session uint64 // monotonically incremented on tab switch so stale async results are ignored
+
+	vp     viewport.Model
+	list   *listView
+	form   *huh.Form
+	submit func() tea.Cmd
+	subTit string // subtitle for active form or result view
+
 	head    head
 	busy    bool
-	updated bool // 更新 Connaio succeeded: the menu quits and starts again as the new version
+	updated bool
 
 	watchingConnections bool
-	connectionsSession  uint64 // identifies the current visit so late results cannot replace another pane
+	connectionsSession  uint64
 }
 
 type (
-	contentMsg         struct{ title, body string }
-	headMsg            head // the status line, read off the loop: it asks the service and the core
+	contentMsg struct {
+		session  uint64
+		subtitle string
+		body     string
+		refresh  bool // refresh header after this result
+	}
+	listMsg struct {
+		session uint64
+		list    *listView
+		refresh bool
+	}
+	formMsg struct {
+		session  uint64
+		subtitle string
+		submit   func() tea.Cmd
+		fields   []huh.Field
+	}
+	headMsg            head
 	updatedMsg         struct{}
 	connectionsTickMsg uint64
 	connectionsMsg     struct {
@@ -130,19 +157,12 @@ type (
 		body    string
 	}
 	doneMsg struct {
-		title string
-		err   error
-	}
-	// formMsg opens a form: a step that needs the answer to the one before (the group, then its node)
-	formMsg struct {
-		title  string
-		submit func() tea.Cmd
-		fields []huh.Field
+		session uint64
+		title   string
+		err     error
 	}
 )
 
-// head is the status line: its first block (the outbound mode, or what keeps the core from one),
-// then the service's and the core's state and the profile.
 type head struct {
 	mode  string
 	color lipgloss.Color
@@ -155,62 +175,87 @@ type part struct {
 }
 
 func newModel() model {
-	return model{head: head{mode: "读取中", color: cBorder}, vp: viewport.New(0, 0), title: "状态", busy: true}
+	return model{
+		head: head{mode: "读取中", color: cMuted},
+		vp:   viewport.New(0, 0),
+		busy: true,
+	}
 }
 
-func (m model) Init() tea.Cmd { return tea.Batch(refreshHead, capture("状态", "status")) }
+func (m model) Init() tea.Cmd {
+	return tea.Batch(refreshHead, loadStatus(m.session))
+}
 
 func refreshHead() tea.Msg { return headMsg(summary()) }
 
-func readConnections(session uint64) tea.Cmd {
-	return func() tea.Msg {
-		var out bytes.Buffer
-		c, err := client0()
-		if err == nil {
-			err = run(c, "connections", nil, false, "", &out)
-		}
-		if err != nil {
-			return connectionsMsg{session, errLine(err)}
-		}
-		return connectionsMsg{session, unruled(out.String())}
+// --- Layout math (strict width & height invariants) ---
+
+func (m model) outerPadX() int {
+	switch {
+	case m.w >= 50:
+		return 2
+	case m.w >= 24:
+		return 1
+	default:
+		return 0
 	}
 }
 
-const wideMin = 90 // below this the menu and the content take turns on screen
+func (m model) frameW() int { return max(m.w-2*m.outerPadX(), 12) }
 
-func (m model) wide() bool { return m.w >= wideMin }
-
-// iconWidth is an entry's icon and the gap after it, kept under plainIcons: the menu as wide either way.
-const iconWidth = 3
-
-// menuWidth fits the longest label, its icon, its key and the frame.
-func menuWidth() int {
-	w := 0
-	for _, e := range entries {
-		w = max(w, lipgloss.Width(e.label))
+func (m model) topPad() int {
+	if m.h >= 12 {
+		return 1
 	}
-	return w + iconWidth + 8 // a space, the label, three before the key, the key, a space; the frame
+	return 0
 }
 
-func (m model) contentWidth() int {
-	if m.wide() {
-		return m.w - menuWidth() - 1
+func (m model) botPad() int {
+	if m.h >= 12 {
+		return 1
 	}
-	return m.w
+	return 0
 }
 
-func (m model) bodyHeight() int { return max(m.h-1, 3) } // the status line under it
+func (m model) tabGap() int {
+	if m.h >= 14 {
+		return 1
+	}
+	return 0
+}
 
-// paneWidth and paneHeight are what the content pane's frame holds: its border and padding off.
-func (m model) paneWidth() int  { return max(m.contentWidth()-4, 20) }
-func (m model) paneHeight() int { return max(m.bodyHeight()-2, 1) }
+func (m model) cardOuterH() int {
+	return max(m.h-m.topPad()-1-m.tabGap()-1-m.botPad(), 3)
+}
+
+func (m model) cardPadY() int {
+	if m.cardOuterH() >= 8 {
+		return 1
+	}
+	return 0
+}
+
+func (m model) cardPadX() int {
+	if m.frameW() >= 36 {
+		return 2
+	}
+	return 1
+}
+
+func (m model) innerW() int { return max(m.frameW()-2-2*m.cardPadX(), 8) }
+func (m model) innerH() int { return max(m.cardOuterH()-2-2*m.cardPadY(), 1) }
 
 func (m *model) layout() {
-	m.vp.Width, m.vp.Height = m.paneWidth(), m.paneHeight()
+	m.vp.Width, m.vp.Height = m.innerW(), m.innerH()
 	if m.form != nil {
-		m.form = m.form.WithWidth(m.paneWidth())
+		m.form = m.form.WithWidth(m.innerW())
+	}
+	if m.list == nil && m.form == nil && tabs[m.tab].id == "help" {
+		m.vp.SetContent(renderHelp(m.innerW()))
 	}
 }
+
+// --- Update loop ---
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -222,10 +267,31 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.head = head(msg)
 		return m, nil
 	case contentMsg:
-		m.busy, m.title = false, msg.title
+		if msg.session != m.session {
+			return m, nil
+		}
+		m.busy, m.list, m.form, m.subTit = false, nil, nil, msg.subtitle
 		m.vp.SetContent(msg.body)
 		m.vp.GotoTop()
-		return m, refreshHead // whatever just ran may have changed the mode, the profile or the service
+		if msg.refresh {
+			return m, refreshHead
+		}
+		return m, nil
+	case listMsg:
+		if msg.session != m.session {
+			return m, nil
+		}
+		m.busy, m.list, m.form, m.subTit = false, msg.list, nil, ""
+		if msg.refresh {
+			return m, refreshHead
+		}
+		return m, nil
+	case formMsg:
+		if msg.session != m.session {
+			return m, nil
+		}
+		m.busy, m.list = false, nil
+		return m, m.openForm(msg.subtitle, msg.submit, msg.fields...)
 	case connectionsTickMsg:
 		if m.watchingConnections && uint64(msg) == m.connectionsSession {
 			return m, readConnections(m.connectionsSession)
@@ -235,78 +301,122 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.watchingConnections || msg.session != m.connectionsSession {
 			return m, nil
 		}
+		m.busy = false
 		m.vp.SetContent(msg.body)
 		m.vp.SetYOffset(m.vp.YOffset)
-		// Wait until the current request finishes before scheduling another one.
 		return m, tea.Tick(connectionsRefreshInterval, func(time.Time) tea.Msg {
 			return connectionsTickMsg(msg.session)
 		})
 	case doneMsg:
-		body := fg(cOK).Render("✓ " + msg.title + "完成")
+		if msg.session != m.session {
+			return m, nil
+		}
+		body := fg(cOK).Bold(true).Render("✓ " + msg.title + "完成")
 		if msg.err != nil {
 			body = errLine(msg.err)
 		}
-		return m, show(msg.title, body+"\n\n"+dim.Render("输出已显示在终端中"))
+		m.busy, m.list, m.form, m.subTit = false, nil, nil, ""
+		m.vp.SetContent(body + "\n\n" + dim.Render("输出已显示在终端中，按 Esc 返回"))
+		m.vp.GotoTop()
+		return m, refreshHead
 	case updatedMsg:
 		m.updated = true
 		return m, tea.Quit
-	case formMsg:
-		m.busy = false
-		return m, m.openForm(msg.title, msg.submit, msg.fields...)
 	}
+
 	if m.form != nil {
 		return m.updateForm(msg)
 	}
+
 	if k, ok := msg.(tea.KeyMsg); ok {
 		s := k.String()
-		menu := !m.content || m.wide() // the menu on screen: it takes the arrows and the letters
 		switch {
 		case s == "ctrl+c" || s == "q":
 			return m, tea.Quit
-		case s == "esc" || s == "left" || s == "h":
-			// In the wide layout the connections pane stays visible.
-			if !m.wide() || !m.watchingConnections {
-				m.content, m.watchingConnections = false, false
+		case s == "tab":
+			return m.switchTab((m.tab + 1) % len(tabs))
+		case s == "shift+tab":
+			return m.switchTab((m.tab + len(tabs) - 1) % len(tabs))
+		case s == "right" || s == "l":
+			return m.switchTab((m.tab + 1) % len(tabs))
+		case s == "left" || s == "h":
+			if m.list != nil && m.list.onBack != nil {
+				return m.runStep(m.list.onBack)
+			}
+			return m.switchTab((m.tab + len(tabs) - 1) % len(tabs))
+		case s == "esc":
+			if m.list != nil && m.list.onBack != nil {
+				return m.runStep(m.list.onBack)
+			}
+			if m.watchingConnections {
+				return m.switchTab(0)
+			}
+			// If viewing an action result on an interactive tab, reload the tab's list.
+			if m.list == nil && tabs[m.tab].id != "status" && tabs[m.tab].id != "help" {
+				return m.switchTab(m.tab)
 			}
 			return m, nil
-		case !menu: // the rest scroll the content pane
-		case s == "up" || s == "k":
-			m.cursor = (m.cursor + len(entries) - 1) % len(entries)
-			return m, nil
-		case s == "down" || s == "j":
-			m.cursor = (m.cursor + 1) % len(entries)
-			return m, nil
-		case s == "enter" || s == "right" || s == "l":
-			return m.open(m.cursor)
 		default:
-			if i := slices.IndexFunc(entries, func(e entry) bool { return e.key == s }); i >= 0 {
-				m.cursor = i
-				return m.open(i)
+			if i := slices.IndexFunc(tabs, func(t tabEntry) bool { return t.key == s || t.num == s }); i >= 0 {
+				return m.switchTab(i)
+			}
+		}
+
+		if m.list != nil && !m.busy {
+			switch s {
+			case "up", "k":
+				if len(m.list.items) > 0 {
+					m.list.cursor = (m.list.cursor + len(m.list.items) - 1) % len(m.list.items)
+				}
+				return m, nil
+			case "down", "j":
+				if len(m.list.items) > 0 {
+					m.list.cursor = (m.list.cursor + 1) % len(m.list.items)
+				}
+				return m, nil
+			case "enter":
+				if len(m.list.items) > 0 && m.list.onSelect != nil {
+					it := m.list.items[m.list.cursor]
+					return m.runStep(func() tea.Cmd { return m.list.onSelect(it) })
+				}
+				return m, nil
+			}
+		}
+
+		if m.list == nil && !m.busy && s == "enter" {
+			if tabs[m.tab].id == "status" {
+				return m.switchTab(0)
+			}
+			if tabs[m.tab].id != "help" && tabs[m.tab].id != "connections" {
+				return m.switchTab(m.tab)
 			}
 		}
 	}
+
 	var cmd tea.Cmd
-	m.vp, cmd = m.vp.Update(msg) // scrolling: pgup/pgdn, and arrows in the narrow content pane
+	m.vp, cmd = m.vp.Update(msg)
 	return m, cmd
 }
 
-// open opens entries[i] in the content pane, unless a step is still running; 退出 quits even then.
-func (m model) open(i int) (tea.Model, tea.Cmd) {
-	if entries[i].id == "quit" {
-		return m, tea.Quit
-	}
+func (m model) runStep(fn func() tea.Cmd) (tea.Model, tea.Cmd) {
 	if m.busy {
 		return m, nil
 	}
-	m.content = true
-	cmd := m.choose(entries[i].id)
-	return m, cmd
+	m.busy = true
+	m.list = nil
+	m.vp.SetContent(dim.Render("◌ 处理中…"))
+	return m, bg(fn)
 }
 
 func (m model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if k, ok := msg.(tea.KeyMsg); ok && (k.String() == "esc" || k.String() == "left" && picking(m.form)) {
-		m.form, m.content = nil, false
-		return m, nil
+	if k, ok := msg.(tea.KeyMsg); ok {
+		switch k.String() {
+		case "ctrl+c":
+			return m, tea.Quit
+		case "esc":
+			m.form = nil
+			return m.switchTab(m.tab)
+		}
 	}
 	f, cmd := m.form.Update(msg)
 	m.form = f.(*huh.Form)
@@ -314,35 +424,77 @@ func (m model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case huh.StateCompleted:
 		submit := m.submit
 		m.form, m.busy = nil, true
-		m.vp.SetContent(dim.Render("处理中…"))
-		return m, tea.Batch(cmd, bg(submit)) // what it does next may call the core: off the loop
+		m.vp.SetContent(dim.Render("◌ 处理中…"))
+		return m, tea.Batch(cmd, bg(submit))
 	case huh.StateAborted:
-		m.form, m.content = nil, false
+		m.form = nil
+		return m.switchTab(m.tab)
 	}
 	return m, cmd
 }
 
-// picking says the form's field is a list to pick from: ← there goes back to the menu, as esc does;
-// in a text field it moves the cursor, in a yes/no one it picks yes.
-func picking(f *huh.Form) bool {
-	switch f.GetFocusedField().(type) {
-	case *huh.Input, *huh.Confirm:
-		return false
-	}
-	return true
-}
-
-// openForm shows fields in the content pane; submit runs once they are filled in. submit must not
-// touch m: Update works on copies, so what it finds comes back as a message.
-func (m *model) openForm(title string, submit func() tea.Cmd, fields ...huh.Field) tea.Cmd {
-	m.title, m.submit = title, submit
-	m.form = huh.NewForm(huh.NewGroup(fields...)).WithTheme(theme).WithShowHelp(false) // the keys are on the bottom line
+func (m *model) openForm(subtitle string, submit func() tea.Cmd, fields ...huh.Field) tea.Cmd {
+	m.subTit, m.submit = subtitle, submit
+	m.form = huh.NewForm(huh.NewGroup(fields...)).WithTheme(theme).WithShowHelp(false)
 	m.layout()
 	return m.form.Init()
 }
 
-// bg runs step off the loop, which no call to the core may hold up, then what it returns: the
-// form it asks for (ask) or what it shows.
+// switchTab activates tabs[i] and begins loading its content immediately.
+func (m model) switchTab(i int) (tea.Model, tea.Cmd) {
+	m.tab = i
+	m.session++
+	m.watchingConnections = false
+	m.form = nil
+	m.list = nil
+	m.subTit = ""
+	sess := m.session
+	id := tabs[i].id
+
+	switch id {
+	case "help":
+		m.busy = false
+		m.vp.SetContent(renderHelp(m.innerW()))
+		m.vp.GotoTop()
+		return m, nil
+	case "service":
+		m.busy = false
+		m.list = serviceList(sess)
+		return m, nil
+	case "connections":
+		m.watchingConnections = true
+		m.connectionsSession++
+		m.busy = true
+		m.vp.SetContent(dim.Render("◌ 读取中…"))
+		m.vp.GotoTop()
+		return m, readConnections(m.connectionsSession)
+	}
+
+	m.busy = true
+	m.vp.SetContent(dim.Render("◌ 读取中…"))
+	m.vp.GotoTop()
+
+	switch id {
+	case "status":
+		return m, tea.Batch(refreshHead, loadStatus(sess))
+	case "mode":
+		return m, bg(func() tea.Cmd { return loadMode(sess) })
+	case "nodes":
+		return m, bg(func() tea.Cmd { return loadGroups(sess) })
+	case "profiles":
+		return m, bg(func() tea.Cmd { return loadProfiles(sess) })
+	case "vpn":
+		return m, bg(func() tea.Cmd { return loadVPN(sess) })
+	case "tun":
+		return m, bg(func() tea.Cmd { return loadTUN(sess) })
+	case "tunnels":
+		return m, bg(func() tea.Cmd { return loadTunnels(sess) })
+	}
+	return m, nil
+}
+
+// --- Async helpers ---
+
 func bg(step func() tea.Cmd) tea.Cmd {
 	return func() tea.Msg {
 		if c := step(); c != nil {
@@ -352,44 +504,995 @@ func bg(step func() tea.Cmd) tea.Cmd {
 	}
 }
 
-// ask opens a form from a step's result, as a message: the step runs off the model.
-func ask(title string, submit func() tea.Cmd, fields ...huh.Field) tea.Cmd {
-	return func() tea.Msg { return formMsg{title, submit, fields} }
+func showContent(sess uint64, subtitle, body string, refresh bool) tea.Cmd {
+	return func() tea.Msg { return contentMsg{sess, subtitle, body, refresh} }
 }
 
-func show(title, body string) tea.Cmd {
-	return func() tea.Msg { return contentMsg{title, body} }
+func showList(sess uint64, l *listView) tea.Cmd {
+	return func() tea.Msg { return listMsg{sess, l, false} }
 }
 
-// failed shows err in the content pane.
-func failed(title string, err error) tea.Cmd { return show(title, errLine(err)) }
-
-// errLine is err after a ✗, its further lines (an error joined from two tries) under its text.
-func errLine(err error) string {
-	return fg(cErr).Render("✗ " + strings.ReplaceAll(err.Error(), "\n", "\n  "))
+func showForm(sess uint64, subtitle string, submit func() tea.Cmd, fields ...huh.Field) tea.Cmd {
+	return func() tea.Msg { return formMsg{sess, subtitle, submit, fields} }
 }
 
-// capture runs a command as typed on the command line, in the background, and shows what it printed.
-func capture(title string, args ...string) tea.Cmd {
-	return captureFn(title, func(out io.Writer) error { return Main(args, out) })
+func showOffline(sess uint64, err error) tea.Cmd {
+	return showContent(sess, "", renderOffline(err), false)
 }
 
-func captureFn(title string, fn func(io.Writer) error) tea.Cmd {
+func captureCmd(sess uint64, subtitle string, args ...string) tea.Cmd {
+	return captureFn(sess, subtitle, func(out io.Writer) error { return Main(args, out) })
+}
+
+func captureFn(sess uint64, subtitle string, fn func(io.Writer) error) tea.Cmd {
 	return func() tea.Msg {
 		var b bytes.Buffer
 		if err := fn(&b); err != nil {
-			b.WriteString("\n" + errLine(err))
+			return contentMsg{sess, subtitle, errLine(err), false}
 		}
-		body := unruled(b.String())
+		body := styleOutput(unruled(b.String()))
 		if body == "" {
-			body = fg(cOK).Render("✓ 完成")
+			body = fg(cOK).Bold(true).Render("✓ 操作已完成")
 		}
-		return contentMsg{title, body}
+		return contentMsg{sess, subtitle, body, true}
 	}
 }
 
-// unruled is a command's output for the content pane: the table's rules, which part its sections
-// on a terminal, left out at the ends and a blank line between sections; the pane frames it already.
+// --- Tab loaders ---
+
+func loadStatus(sess uint64) tea.Cmd {
+	return func() tea.Msg {
+		c, err := client0()
+		if err != nil {
+			return contentMsg{sess, "", renderOffline(err), false}
+		}
+		var b bytes.Buffer
+		if err := run(c, "status", nil, false, defaultAddr(), &b); err != nil {
+			return contentMsg{sess, "", renderOffline(err), false}
+		}
+		return contentMsg{sess, "", styleStatus(unruled(b.String())), false}
+	}
+}
+
+func loadMode(sess uint64) tea.Cmd {
+	c, err := client0()
+	if err != nil {
+		return showOffline(sess, err)
+	}
+	var cur string
+	if err := c.call(&cur, "CoreService.Mode"); err != nil {
+		return showOffline(sess, err)
+	}
+	cur = strings.TrimSpace(cur)
+	modes := []struct {
+		id, label string
+		color     lipgloss.Color
+	}{
+		{"rule", "规则", cAccent},
+		{"global", "全局", cTitle},
+		{"direct", "直连", cOK},
+	}
+	var items []listItem
+	cursor := 0
+	for i, md := range modes {
+		it := listItem{label: md.label, value: md.id}
+		if cur == md.id {
+			it.badge = "● 当前"
+			it.badgeColor = md.color
+			cursor = i
+		}
+		items = append(items, it)
+	}
+	return showList(sess, &listView{
+		items:  items,
+		cursor: cursor,
+		onSelect: func(it listItem) tea.Cmd {
+			return func() tea.Msg {
+				var b bytes.Buffer
+				if err := Main([]string{"mode", it.value}, &b); err != nil {
+					return contentMsg{sess, "", errLine(err), false}
+				}
+				msg := loadMode(sess)()
+				if lm, ok := msg.(listMsg); ok {
+					lm.refresh = true
+					return lm
+				}
+				return msg
+			}
+		},
+	})
+}
+
+func loadGroups(sess uint64) tea.Cmd {
+	c, err := client0()
+	if err != nil {
+		return showOffline(sess, err)
+	}
+	var all []group
+	if err := c.call(&all, "CoreService.Groups"); err != nil {
+		return showOffline(sess, err)
+	}
+	var groups []group
+	var items []listItem
+	for _, g := range all {
+		if g.Name == "GLOBAL" {
+			continue
+		}
+		desc := ""
+		if g.Type != "Selector" {
+			desc = "自动"
+		}
+		groups = append(groups, g)
+		items = append(items, listItem{
+			label:      g.Name,
+			desc:       desc,
+			badge:      "→ " + cmp.Or(g.Now, "—"),
+			badgeColor: cAccent,
+			index:      len(groups) - 1,
+		})
+	}
+	if len(items) == 0 {
+		return showContent(sess, "", dim.Render("暂无策略组"), false)
+	}
+	return showList(sess, &listView{
+		items: items,
+		onSelect: func(it listItem) tea.Cmd {
+			return loadGroupNodes(sess, groups[it.index])
+		},
+	})
+}
+
+func loadGroupNodes(sess uint64, g group) tea.Cmd {
+	const testVal = "\x00test"
+	items := []listItem{{
+		label: "测试延迟",
+		value: testVal,
+	}}
+	cursor := 0
+	if g.Type == "Selector" {
+		for _, p := range g.All {
+			b, bc := delayBadge(p.Delay)
+			desc := ""
+			if p.Name == g.Now {
+				desc = "● 当前"
+				cursor = len(items)
+			}
+			items = append(items, listItem{
+				label:      p.Name,
+				desc:       desc,
+				badge:      b,
+				badgeColor: bc,
+				value:      p.Name,
+			})
+		}
+	}
+	sub := g.Name + "  " + dim.Render("当前 "+cmp.Or(g.Now, "—"))
+	if g.Type != "Selector" {
+		sub += dim.Render("（自动选择，不可手动切换）")
+	}
+	return showList(sess, &listView{
+		subtitle: sub,
+		items:    items,
+		cursor:   cursor,
+		onBack:   func() tea.Cmd { return loadGroups(sess) },
+		onSelect: func(it listItem) tea.Cmd {
+			if it.value == testVal {
+				return captureCmd(sess, g.Name+" · 延迟测试", "test", g.Name)
+			}
+			return captureCmd(sess, g.Name+" · 切换节点", "select", g.Name, it.value)
+		},
+	})
+}
+
+func delayBadge(ms int) (string, lipgloss.Color) {
+	switch {
+	case ms <= 0:
+		return delay(ms), cMuted
+	case ms < 150:
+		return delay(ms), cOK
+	case ms < 400:
+		return delay(ms), cWarn
+	default:
+		return delay(ms), cErr
+	}
+}
+
+func readConnections(session uint64) tea.Cmd {
+	return func() tea.Msg {
+		c, err := client0()
+		if err != nil {
+			return connectionsMsg{session, renderOffline(err)}
+		}
+		var out bytes.Buffer
+		if err := run(c, "connections", nil, false, "", &out); err != nil {
+			return connectionsMsg{session, renderOffline(err)}
+		}
+		return connectionsMsg{session, styleOutput(unruled(out.String()))}
+	}
+}
+
+func loadProfiles(sess uint64) tea.Cmd {
+	c, err := client0()
+	if err != nil {
+		return showOffline(sess, err)
+	}
+	var out bytes.Buffer
+	if err := run(c, "profiles", nil, false, "", &out); err != nil {
+		return showOffline(sess, err)
+	}
+	header := styleOutput(unruled(out.String()))
+	items := []listItem{
+		{label: "使用配置", value: "use"},
+		{label: "更新订阅", value: "update"},
+		{label: "更新规则集", value: "update-resources"},
+		{label: "更新 GeoIP 数据库", value: "update-geo"},
+		{label: "添加订阅", value: "add"},
+		{label: "修改订阅地址", value: "edit"},
+		{label: "删除配置", value: "remove"},
+	}
+	return showList(sess, &listView{
+		header: header,
+		items:  items,
+		onSelect: func(it listItem) tea.Cmd {
+			switch it.value {
+			case "add":
+				return addProfileForm(sess)
+			case "update-resources":
+				return captureCmd(sess, "更新规则集", "resources", "update")
+			case "update-geo":
+				return captureCmd(sess, "更新 GeoIP 数据库", "resources", "geo")
+			default:
+				return pickProfileList(sess, it.value)
+			}
+		},
+	})
+}
+
+func addProfileForm(sess uint64) tea.Cmd {
+	link, name := "", ""
+	return showForm(sess, "添加订阅", func() tea.Cmd { return captureCmd(sess, "添加订阅", "profile", "add", link, name) },
+		huh.NewInput().Title("订阅地址").Placeholder("https://…").Value(&link).Validate(func(s string) error {
+			if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
+				return errors.New("以 http:// 或 https:// 开头")
+			}
+			return nil
+		}),
+		huh.NewInput().Title("名称").Placeholder("留空则使用域名").Value(&name))
+}
+
+func pickProfileList(sess uint64, action string) tea.Cmd {
+	c, err := client0()
+	if err != nil {
+		return showOffline(sess, err)
+	}
+	var ps struct {
+		Current  string
+		Profiles []profileEntry
+	}
+	if err := c.call(&ps, "ProfileService.Profiles"); err != nil {
+		return showOffline(sess, err)
+	}
+	var items []listItem
+	cursor := 0
+	for i, p := range ps.Profiles {
+		if (action == "update" || action == "edit") && p.URL == "" {
+			continue
+		}
+		it := listItem{label: p.Name, desc: p.URL, index: i}
+		if p.ID == ps.Current {
+			it.badge = "● 使用中"
+			it.badgeColor = cOK
+			cursor = len(items)
+		}
+		items = append(items, it)
+	}
+	if len(items) == 0 {
+		msg := "暂无配置"
+		if action == "update" || action == "edit" {
+			msg = "暂无远程订阅"
+		}
+		return showContent(sess, "", dim.Render(msg), false)
+	}
+	sub := map[string]string{
+		"use":    "选择要使用的配置",
+		"update": "选择要更新的订阅",
+		"edit":   "选择要修改地址的订阅",
+		"remove": "选择要删除的配置",
+	}[action]
+	return showList(sess, &listView{
+		subtitle: sub,
+		items:    items,
+		cursor:   cursor,
+		onBack:   func() tea.Cmd { return loadProfiles(sess) },
+		onSelect: func(it listItem) tea.Cmd {
+			p := ps.Profiles[it.index]
+			switch action {
+			case "edit":
+				link := p.URL
+				return showForm(sess, "修改订阅地址 · "+p.Name, func() tea.Cmd {
+					return captureCmd(sess, "修改订阅地址", "profile", "edit", p.ID, link)
+				}, huh.NewInput().Title(p.Name+" 的订阅地址").Value(&link).Validate(func(s string) error {
+					if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
+						return errors.New("以 http:// 或 https:// 开头")
+					}
+					return nil
+				}))
+			case "remove":
+				sure := false
+				return showForm(sess, "删除配置", func() tea.Cmd {
+					if !sure {
+						return loadProfiles(sess)
+					}
+					return captureCmd(sess, "删除配置", "profile", "remove", p.ID)
+				}, huh.NewConfirm().Title("确定删除 "+p.Name+"？").Description("配置文件一并删除，无法恢复").Affirmative("删除").Negative("取消").Value(&sure))
+			default:
+				return captureCmd(sess, sub, "profile", action, p.ID)
+			}
+		},
+	})
+}
+
+func loadVPN(sess uint64) tea.Cmd {
+	c, err := client0()
+	if err != nil {
+		return showOffline(sess, err)
+	}
+	var out bytes.Buffer
+	if err := run(c, "vpns", nil, false, "", &out); err != nil {
+		return showOffline(sess, err)
+	}
+	header := styleOutput(unruled(out.String()))
+	items := []listItem{
+		{label: "登录 VPN", value: "login"},
+		{label: "断开 VPN", value: "logout"},
+	}
+	return showList(sess, &listView{
+		header: header,
+		items:  items,
+		onSelect: func(it listItem) tea.Cmd {
+			return pickVPNList(sess, it.value)
+		},
+	})
+}
+
+func pickVPNList(sess uint64, action string) tea.Cmd {
+	c, err := client0()
+	if err != nil {
+		return showOffline(sess, err)
+	}
+	vpns, err := listVPNs(c)
+	if err != nil {
+		return showOffline(sess, err)
+	}
+	var items []listItem
+	for i, v := range vpns {
+		if action == "login" && v.NeedsLogin || action == "logout" && v.connected() {
+			items = append(items, listItem{
+				label: fmt.Sprint(v.Proxy["name"]),
+				desc:  fmt.Sprint(v.Proxy["type"]),
+				index: i,
+			})
+		}
+	}
+	if len(items) == 0 {
+		msg := map[string]string{"login": "没有待登录的 VPN", "logout": "没有已连接的 VPN"}[action]
+		return showContent(sess, "", dim.Render(msg), false)
+	}
+	sub := map[string]string{"login": "选择要登录的 VPN", "logout": "选择要断开的 VPN"}[action]
+	return showList(sess, &listView{
+		subtitle: sub,
+		items:    items,
+		onBack:   func() tea.Cmd { return loadVPN(sess) },
+		onSelect: func(it listItem) tea.Cmd {
+			v := vpns[it.index]
+			name := fmt.Sprint(v.Proxy["name"])
+			if action == "logout" {
+				return captureCmd(sess, "断开 VPN", "vpn", "logout", name)
+			}
+			signInWith := func(user, pass, totp string) tea.Cmd {
+				return captureFn(sess, "登录 VPN · "+name, func(out io.Writer) error { return signIn(c, name, user, pass, totp, out) })
+			}
+			typ := v.Proxy["type"]
+			if typ != "easyconnect" && typ != "ruijie" {
+				return signInWith("", "", "")
+			}
+			user, pass, totp := "", "", ""
+			fields := []huh.Field{
+				huh.NewInput().Title("用户名").Value(&user),
+				huh.NewInput().Title("密码").EchoMode(huh.EchoModePassword).Value(&pass),
+			}
+			if typ == "easyconnect" {
+				fields = append(fields, huh.NewInput().Title("TOTP 密钥").Description("没有则留空").EchoMode(huh.EchoModePassword).Value(&totp))
+			}
+			return showForm(sess, "登录 VPN · "+name, func() tea.Cmd { return signInWith(user, pass, totp) }, fields...)
+		},
+	})
+}
+
+func loadTUN(sess uint64) tea.Cmd {
+	c, err := client0()
+	if err != nil {
+		return showOffline(sess, err)
+	}
+	// Single connectivity check succeeded; fetch all 3 TUN fields cleanly.
+	var enh, partBuf, usr bytes.Buffer
+	if err := run(c, "enhanced", nil, false, "", &enh); err != nil {
+		return showOffline(sess, err)
+	}
+	_ = run(c, "partial", nil, false, "", &partBuf)
+	_ = run(c, "tun-users", nil, false, "", &usr)
+
+	rows := [][2]string{
+		{"TUN 模式", strings.TrimSpace(enh.String())},
+	}
+	for _, l := range strings.Split(strings.TrimSpace(partBuf.String()), "\n") {
+		if idx := strings.Index(l, "  "); idx > 0 {
+			rows = append(rows, [2]string{strings.TrimSpace(l[:idx]), strings.TrimSpace(l[idx:])})
+		}
+	}
+	rows = append(rows, [2]string{"走 TUN 的用户", strings.TrimSpace(usr.String())})
+
+	header := renderKVRows(rows, false)
+	items := []listItem{
+		{label: "接管全部流量", value: "enhanced on"},
+		{label: "关闭全部接管", value: "enhanced off"},
+		{label: "只接管选中的程序", value: "partial on"},
+		{label: "关闭部分接管", value: "partial off"},
+		{label: "添加程序", value: "add"},
+		{label: "移除程序", value: "remove"},
+		{label: "添加走 TUN 的用户（仅 Linux）", value: "add-user"},
+		{label: "移除走 TUN 的用户", value: "remove-user"},
+	}
+	return showList(sess, &listView{
+		header: header,
+		items:  items,
+		onSelect: func(it listItem) tea.Cmd {
+			switch it.value {
+			case "add":
+				name := ""
+				return showForm(sess, "添加程序", func() tea.Cmd {
+					return captureCmd(sess, "添加程序", "partial", "add", name)
+				}, huh.NewInput().Title("程序名").Placeholder("如 python、git、uv").Value(&name))
+			case "remove":
+				return removeProgramList(sess)
+			case "add-user", "remove-user":
+				name := ""
+				verb, _, _ := strings.Cut(it.value, "-")
+				return showForm(sess, it.label, func() tea.Cmd {
+					return captureCmd(sess, it.label, "tun-users", verb, name)
+				}, huh.NewInput().Title("用户名或 UID").Value(&name))
+			default:
+				return captureCmd(sess, it.label, strings.Fields(it.value)...)
+			}
+		},
+	})
+}
+
+func removeProgramList(sess uint64) tea.Cmd {
+	c, err := client0()
+	if err != nil {
+		return showOffline(sess, err)
+	}
+	apps, err := c.programs()
+	if err != nil {
+		return showOffline(sess, err)
+	}
+	if len(apps) == 0 {
+		return showContent(sess, "", dim.Render("没有已添加的程序"), false)
+	}
+	var items []listItem
+	for _, a := range apps {
+		items = append(items, listItem{label: a, value: a})
+	}
+	return showList(sess, &listView{
+		subtitle: "选择要移除的程序",
+		items:    items,
+		onBack:   func() tea.Cmd { return loadTUN(sess) },
+		onSelect: func(it listItem) tea.Cmd {
+			return captureCmd(sess, "移除程序", "partial", "remove", it.value)
+		},
+	})
+}
+
+func loadTunnels(sess uint64) tea.Cmd {
+	c, err := client0()
+	if err != nil {
+		return showOffline(sess, err)
+	}
+	var tunnels []struct{ Name, State string }
+	if err := c.call(&tunnels, "CoreService.ReverseTunnels"); err != nil {
+		return showOffline(sess, err)
+	}
+	if len(tunnels) == 0 {
+		return showContent(sess, "", dim.Render("暂无反向隧道"), false)
+	}
+	var items []listItem
+	for i, t := range tunnels {
+		st := cmp.Or(stateLabel[t.State], t.State)
+		bc, dot := cWarn, "○ "
+		if t.State == "running" {
+			bc, dot = cOK, "● "
+		}
+		items = append(items, listItem{
+			label:      t.Name,
+			badge:      dot + st,
+			badgeColor: bc,
+			index:      i,
+		})
+	}
+	return showList(sess, &listView{
+		items: items,
+		onSelect: func(it listItem) tea.Cmd {
+			t := tunnels[it.index]
+			action := "stop"
+			if t.State == "stopped" {
+				action = "start"
+			}
+			return captureCmd(sess, "反向隧道 · "+t.Name, "tunnel", action, t.Name)
+		},
+	})
+}
+
+func serviceList(sess uint64) *listView {
+	items := []listItem{
+		{label: "重启服务", value: "restart"},
+		{label: "启动服务", value: "start"},
+		{label: "停止服务", value: "stop"},
+		{label: "查看日志", value: "logs"},
+		{label: "更新 Connaio", value: "self-update"},
+	}
+	return &listView{
+		items: items,
+		onSelect: func(it listItem) tea.Cmd {
+			switch it.value {
+			case "logs":
+				return runTerm(sess, "查看日志", logs)
+			case "self-update":
+				return tea.Exec(termRun(func() error { return Main([]string{"update"}, os.Stdout) }), func(err error) tea.Msg {
+					if err != nil {
+						return doneMsg{sess, "更新 Connaio", err}
+					}
+					return updatedMsg{}
+				})
+			default:
+				return runTerm(sess, it.label, func() error { return service(it.value) })
+			}
+		},
+	}
+}
+
+// --- View rendering (gh-dash / mihomo-tui layout) ---
+
+func (m model) View() string {
+	if m.w == 0 {
+		return ""
+	}
+	padL := strings.Repeat(" ", m.outerPadX())
+	var out []string
+	if m.topPad() > 0 {
+		out = append(out, strings.Repeat(" ", m.w))
+	}
+	out = append(out, padRight(padL+m.headerView(), m.w))
+	if m.tabGap() > 0 {
+		out = append(out, strings.Repeat(" ", m.w))
+	}
+	out = append(out, padRight(padL+m.tabsView(), m.w))
+	for _, line := range strings.Split(m.cardView(), "\n") {
+		out = append(out, padRight(padL+line, m.w))
+	}
+	if m.botPad() > 0 {
+		out = append(out, strings.Repeat(" ", m.w))
+	}
+	for len(out) < m.h {
+		out = append(out, strings.Repeat(" ", m.w))
+	}
+	return strings.Join(out[:m.h], "\n")
+}
+
+// headerView renders Brand on the left and status indicators on the right, inset 1 col inside the card edges.
+func (m model) headerView() string {
+	iw := max(m.frameW()-2, 8)
+	left := fg(cTitle).Bold(true).Render("◆") + " " + fg(cText).Bold(true).Render("Connaio")
+
+	dot := "●"
+	if m.head.mode == "未连接" || m.head.mode == "无权限" || m.head.mode == "读取中" || m.head.mode == "内核未运行" {
+		dot = "○"
+	}
+	var segs []string
+	segs = append(segs, fg(m.head.color).Bold(true).Render(dot+" "+m.head.mode))
+	for _, p := range m.head.parts {
+		segs = append(segs, dim.Render(p.k+" ")+fg(cmp.Or(p.c, cText)).Render(p.v))
+	}
+	right := strings.Join(segs, "   ")
+
+	lw := lipgloss.Width(left)
+	rw := lipgloss.Width(right)
+	var line string
+	switch {
+	case lw+2+rw <= iw:
+		line = left + strings.Repeat(" ", iw-lw-rw) + right
+	case lw+2 < iw:
+		line = left + "  " + trim(right, iw-lw-2)
+	default:
+		line = trim(left, iw)
+	}
+	return " " + line + " "
+}
+
+// tabsView renders horizontal navigation tabs flush with the card width; windows cleanly if narrow.
+func (m model) tabsView() string {
+	fw := m.frameW()
+	activeSt := lipgloss.NewStyle().Bold(true).Foreground(cAccent).Background(cSel).Padding(0, 1)
+	idleSt := lipgloss.NewStyle().Foreground(cMuted).Padding(0, 1)
+
+	rendered := make([]string, len(tabs))
+	widths := make([]int, len(tabs))
+	total := 0
+	for i, t := range tabs {
+		if i == m.tab {
+			rendered[i] = activeSt.Render(t.label)
+		} else {
+			rendered[i] = idleSt.Render(t.label)
+		}
+		widths[i] = lipgloss.Width(rendered[i])
+		total += widths[i]
+		if i > 0 {
+			total++
+		}
+	}
+	if total <= fw {
+		return strings.Join(rendered, " ")
+	}
+	// Narrow terminal: window tabs around active m.tab with ‹ / › markers.
+	lo, hi := m.tab, m.tab
+	used := widths[m.tab]
+	avail := max(fw-4, widths[m.tab])
+	for {
+		expanded := false
+		if hi+1 < len(tabs) && used+1+widths[hi+1] <= avail {
+			hi++
+			used += 1 + widths[hi]
+			expanded = true
+		}
+		if lo-1 >= 0 && used+1+widths[lo-1] <= avail {
+			lo--
+			used += 1 + widths[lo]
+			expanded = true
+		}
+		if !expanded {
+			break
+		}
+	}
+	var parts []string
+	if lo > 0 {
+		parts = append(parts, dim.Render("‹"))
+	}
+	parts = append(parts, rendered[lo:hi+1]...)
+	if hi < len(tabs)-1 {
+		parts = append(parts, dim.Render("›"))
+	}
+	return trim(strings.Join(parts, " "), fw)
+}
+
+// cardView renders the main rounded workspace card using Lip Gloss native RoundedBorder.
+func (m model) cardView() string {
+	iw, ih := m.innerW(), m.innerH()
+	borderColor := cBorder
+	if m.form != nil {
+		borderColor = cAccent
+	}
+
+	var body string
+	switch {
+	case m.form != nil:
+		var lines []string
+		if m.subTit != "" && ih > 3 {
+			lines = append(lines, renderSubHeader(m.subTit, "Esc 取消", iw), "")
+		}
+		lines = append(lines, strings.Split(m.form.View(), "\n")...)
+		body = fitLines(lines, iw, ih)
+	case m.list != nil:
+		body = m.list.render(iw, ih)
+	default:
+		var lines []string
+		if m.subTit != "" && ih > 3 {
+			lines = append(lines, renderSubHeader(m.subTit, "Esc 返回", iw), "")
+		}
+		wrapped := lipgloss.NewStyle().Width(iw).Render(m.vp.View())
+		lines = append(lines, strings.Split(wrapped, "\n")...)
+		body = fitLines(lines, iw, ih)
+	}
+
+	st := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(borderColor).
+		Padding(m.cardPadY(), m.cardPadX()).
+		Width(m.frameW() - 2).
+		Height(m.cardOuterH() - 2)
+	return st.Render(body)
+}
+
+func renderSubHeader(leftText, hint string, w int) string {
+	l := fg(cText).Bold(true).Render(leftText)
+	r := dim.Render(hint)
+	lw, rw := lipgloss.Width(l), lipgloss.Width(r)
+	if lw+2+rw <= w {
+		return l + strings.Repeat(" ", w-lw-rw) + r
+	}
+	return trim(l, w)
+}
+
+// render draws a strictly column-aligned list inside w×h.
+func (l *listView) render(w, h int) string {
+	var top []string
+	if l.header != "" {
+		top = append(top, strings.Split(l.header, "\n")...)
+		top = append(top, "", fg(cBorder).Render(strings.Repeat("─", w)), "")
+	}
+	if l.subtitle != "" {
+		hint := ""
+		if l.onBack != nil {
+			hint = "Esc 返回"
+		}
+		top = append(top, renderSubHeader(l.subtitle, hint, w), "")
+	}
+
+	avail := max(h-len(top), 1)
+	step := 1
+	if avail >= 10 && len(l.items) > 1 {
+		step = 2
+	}
+	visible := avail
+	if step == 2 {
+		visible = (avail + 1) / 2
+	}
+	if len(l.items) > visible {
+		if l.cursor < l.offset {
+			l.offset = l.cursor
+		}
+		if l.cursor >= l.offset+visible {
+			l.offset = l.cursor - visible + 1
+		}
+	} else {
+		l.offset = 0
+	}
+
+	// Calculate unified label column width across all items.
+	maxLabel := 0
+	for _, it := range l.items {
+		maxLabel = max(maxLabel, ansi.StringWidth(it.label))
+	}
+	labelCol := min(maxLabel+3, max(w/2, 12))
+
+	lines := append([]string{}, top...)
+	end := min(l.offset+visible, len(l.items))
+	for i := l.offset; i < end && len(lines) < h; i++ {
+		if step == 2 && i > l.offset {
+			lines = append(lines, "")
+			if len(lines) >= h {
+				break
+			}
+		}
+		lines = append(lines, renderListRow(l.items[i], i == l.cursor, labelCol, w))
+	}
+	return fitLines(lines, w, h)
+}
+
+func renderListRow(it listItem, selected bool, labelCol, w int) string {
+	// Prefix is always 2 cells wide so every item aligns strictly on column 0.
+	badgeW := ansi.StringWidth(it.badge)
+	labelW := ansi.StringWidth(it.label)
+
+	// Content budget: [2 prefix] [labelCol] [desc] [2 gap + badge]
+	rightBudget := 0
+	if badgeW > 0 {
+		rightBudget = badgeW + 2
+	}
+	descBudget := max(w-2-labelCol-rightBudget, 0)
+	desc := it.desc
+	if descBudget == 0 {
+		desc = ""
+	} else if ansi.StringWidth(desc) > descBudget {
+		desc = ansi.Truncate(desc, descBudget, "…")
+	}
+
+	label := it.label
+	if labelW > labelCol-1 {
+		label = ansi.Truncate(label, max(labelCol-1, 1), "…")
+		labelW = ansi.StringWidth(label)
+	}
+	padAfterLabel := max(labelCol-labelW, 1)
+	used := 2 + labelW + padAfterLabel + ansi.StringWidth(desc)
+	padBeforeBadge := max(w-used-badgeW, 0)
+
+	if selected {
+		bgSt := lipgloss.NewStyle().Background(cSel)
+		pSt := bgSt.Foreground(cAccent).Bold(true)
+		lSt := bgSt.Foreground(cAccent).Bold(true)
+		dSt := bgSt.Foreground(cText)
+		if strings.HasPrefix(desc, "● ") {
+			dSt = bgSt.Foreground(cOK).Bold(true)
+		}
+		bSt := bgSt.Foreground(cmp.Or(it.badgeColor, cAccent)).Bold(true)
+		row := pSt.Render("▎ ") +
+			lSt.Render(label) +
+			bgSt.Render(strings.Repeat(" ", padAfterLabel)) +
+			dSt.Render(desc) +
+			bgSt.Render(strings.Repeat(" ", padBeforeBadge)) +
+			bSt.Render(it.badge)
+		if rem := w - lipgloss.Width(row); rem > 0 {
+			row += bgSt.Render(strings.Repeat(" ", rem))
+		}
+		return trim(row, w)
+	}
+
+	dSt := dim
+	if strings.HasPrefix(desc, "● ") {
+		dSt = fg(cOK)
+	}
+	bSt := fg(cmp.Or(it.badgeColor, cMuted))
+	row := "  " +
+		fg(cText).Render(label) +
+		strings.Repeat(" ", padAfterLabel) +
+		dSt.Render(desc) +
+		strings.Repeat(" ", padBeforeBadge) +
+		bSt.Render(it.badge)
+	return padRight(row, w)
+}
+
+func fitLines(lines []string, w, h int) string {
+	out := make([]string, 0, h)
+	for i := 0; i < len(lines) && len(out) < h; i++ {
+		out = append(out, padRight(lines[i], w))
+	}
+	for len(out) < h {
+		out = append(out, strings.Repeat(" ", w))
+	}
+	return strings.Join(out, "\n")
+}
+
+// --- Formatting helpers ---
+
+func renderOffline(err error) string {
+	return fg(cWarn).Render("○ " + strings.TrimSpace(err.Error()))
+}
+
+func renderKVRows(rows [][2]string, spaced bool) string {
+	maxK := 0
+	for _, r := range rows {
+		maxK = max(maxK, ansi.StringWidth(r[0]))
+	}
+	var lines []string
+	for _, r := range rows {
+		pad := strings.Repeat(" ", maxK-ansi.StringWidth(r[0])+4)
+		lines = append(lines, dim.Render(r[0])+pad+styleValue(r[1]))
+	}
+	if spaced {
+		return strings.Join(lines, "\n\n")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func renderHelp(w int) string {
+	keys := [][2]string{
+		{"Tab / ← →", "切换标签（1–9、0 或字母键直达）"},
+		{"↑ ↓ / j k", "移动选项或滚动"},
+		{"Enter / Esc", "确认刷新 / 返回取消"},
+		{"q", "退出"},
+	}
+	cmds := [][2]string{
+		{"status / mode", "查看运行状态或切换出站模式"},
+		{"groups / select / test", "策略组、切换节点与延迟测试"},
+		{"profiles / resources", "配置订阅与规则集、GeoIP 更新"},
+		{"vpns / vpn", "查看、登录或断开 VPN"},
+		{"enhanced / partial", "TUN 全量、部分程序与用户（tun-users）"},
+		{"tunnels / connections", "反向隧道启停与当前连接"},
+		{"run / enable / update", "代理运行、终端变量与版本更新（完整参数见 help）"},
+	}
+	col := 0
+	for _, r := range append(append([][2]string{}, keys...), cmds...) {
+		col = max(col, ansi.StringWidth(r[0]))
+	}
+	format := func(rows [][2]string) string {
+		var lines []string
+		for _, r := range rows {
+			pad := strings.Repeat(" ", col-ansi.StringWidth(r[0])+4)
+			lines = append(lines, fg(cAccent).Render(r[0])+pad+fg(cText).Render(r[1]))
+		}
+		return strings.Join(lines, "\n\n")
+	}
+	div := fg(cBorder).Render(strings.Repeat("─", max(w, 8)))
+	return fg(cText).Bold(true).Render("快捷键") + "\n\n" +
+		format(keys) + "\n\n" +
+		div + "\n\n" +
+		fg(cText).Bold(true).Render("命令行") + "  " + dim.Render("connaio <命令>") + "\n\n" +
+		format(cmds)
+}
+
+func styleStatus(text string) string {
+	if text == "" {
+		return ""
+	}
+	blocks := strings.Split(text, "\n\n")
+	var out []string
+	for idx, blk := range blocks {
+		var rows [][2]string
+		var raw []string
+		for _, l := range strings.Split(blk, "\n") {
+			if i := strings.Index(l, "  "); i > 0 && !strings.HasPrefix(l, " ") {
+				rows = append(rows, [2]string{strings.TrimSpace(l[:i]), strings.TrimSpace(l[i:])})
+			} else if strings.TrimSpace(l) != "" {
+				raw = append(raw, l)
+			}
+		}
+		if len(rows) > 0 && len(raw) == 0 {
+			if idx == 0 {
+				out = append(out, fg(cText).Bold(true).Render("运行概览")+"\n\n"+renderKVRows(rows, true))
+			} else {
+				out = append(out, fg(cText).Bold(true).Render("反向隧道")+"\n\n"+renderKVRows(rows, true))
+			}
+		} else {
+			out = append(out, styleOutput(blk))
+		}
+	}
+	return strings.Join(out, "\n\n")
+}
+
+func errLine(err error) string {
+	msg := strings.TrimSpace(err.Error())
+	head, detail, hasDetail := strings.Cut(msg, "\n")
+	if !hasDetail {
+		if h, d, ok := strings.Cut(head, "："); ok && strings.TrimSpace(d) != "" {
+			head, detail, hasDetail = h, d, true
+		}
+	}
+	out := fg(cErr).Bold(true).Render("✗ ") + fg(cErr).Render(head)
+	if hasDetail {
+		detail = strings.TrimSpace(detail)
+		out += "\n" + dim.Render("  "+strings.ReplaceAll(detail, "\n", "\n  "))
+	}
+	return out
+}
+
+func styleOutput(text string) string {
+	if text == "" {
+		return ""
+	}
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		if strings.Contains(l, "\x1b[") || strings.TrimSpace(l) == "" {
+			continue
+		}
+		if strings.HasPrefix(l, "* ") {
+			lines[i] = fg(cOK).Bold(true).Render("● ") + fg(cText).Bold(true).Render(l[2:])
+			continue
+		}
+		if idx := strings.Index(l, "   "); idx > 0 && !strings.HasPrefix(l, " ") {
+			key := l[:idx]
+			rest := l[idx:]
+			trimmed := strings.TrimLeft(rest, " ")
+			gap := rest[:len(rest)-len(trimmed)]
+			lines[i] = dim.Render(key) + gap + styleValue(trimmed)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func styleValue(v string) string {
+	switch {
+	case strings.HasPrefix(v, "运行中"), strings.HasPrefix(v, "开启"), strings.HasPrefix(v, "已连接"), v == "直连":
+		return fg(cOK).Render("● " + v)
+	case v == "规则":
+		return fg(cAccent).Bold(true).Render("● " + v)
+	case v == "全局":
+		return fg(cTitle).Bold(true).Render("● " + v)
+	case strings.HasPrefix(v, "关闭"), strings.HasPrefix(v, "未运行"), strings.HasPrefix(v, "离线"), strings.HasPrefix(v, "已停止"), strings.HasPrefix(v, "待登录"), strings.HasPrefix(v, "未连接"):
+		return fg(cWarn).Render("○ " + v)
+	default:
+		return fg(cText).Render(v)
+	}
+}
+
 func unruled(out string) string {
 	var lines []string
 	for _, l := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -397,216 +1500,25 @@ func unruled(out string) string {
 			l = ""
 		}
 		if l == "" && (len(lines) == 0 || lines[len(lines)-1] == "") {
-			continue // none at the start, nor two in a row
+			continue
 		}
 		lines = append(lines, l)
 	}
 	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }
 
-// termRun hands the plain terminal to fn (sudo asks for a password, the installer draws its own
-// screen), then waits for Enter so its output can be read before the menu comes back.
-type termRun func() error
+func trim(s string, w int) string { return lipgloss.NewStyle().MaxWidth(w).Render(s) }
 
-func (f termRun) Run() error {
-	err := f()
-	if err != nil {
-		fmt.Println(errLine(err))
+func padRight(s string, w int) string {
+	s = trim(s, w)
+	if d := w - lipgloss.Width(s); d > 0 {
+		return s + strings.Repeat(" ", d)
 	}
-	fmt.Print(dim.Render("\n↩ 按回车返回菜单 "))
-	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
-	return err
-}
-func (termRun) SetStdin(io.Reader)  {}
-func (termRun) SetStdout(io.Writer) {}
-func (termRun) SetStderr(io.Writer) {}
-
-func runTerm(title string, fn func() error) tea.Cmd {
-	return tea.Exec(termRun(fn), func(err error) tea.Msg { return doneMsg{title, err} })
+	return s
 }
 
-// choose runs a menu entry: reports render in the content pane, choices open a form there under
-// the state they change, and what runs the service gets the plain terminal for a moment.
-func (m *model) choose(id string) tea.Cmd {
-	if id == "connections" && m.watchingConnections {
-		return nil
-	}
-	m.watchingConnections = false
-	label := id
-	for _, e := range entries {
-		if e.id == id {
-			label = e.label
-		}
-	}
-	switch id {
-	case "connections":
-		m.watchingConnections = true
-		m.connectionsSession++
-		m.title = label
-		m.vp.SetContent(dim.Render("读取中…"))
-		m.vp.GotoTop()
-		return readConnections(m.connectionsSession)
-	case "quit":
-		return tea.Quit
-	case "help":
-		return show(label, strings.TrimRight(Usage, "\n"))
-	case "mode":
-		mode := "rule"
-		return m.openForm(label, func() tea.Cmd { return capture(label, "mode", mode) },
-			huh.NewSelect[string]().Options(huh.NewOption("规则", "rule"), huh.NewOption("全局", "global"), huh.NewOption("直连", "direct")).Value(&mode))
-	case "service":
-		action := "restart"
-		return m.openForm(label, func() tea.Cmd {
-			switch action {
-			case "logs":
-				return runTerm("查看日志", logs)
-			case "self-update":
-				return tea.Exec(termRun(func() error { return Main([]string{"update"}, os.Stdout) }), func(err error) tea.Msg {
-					if err != nil {
-						return doneMsg{"更新 Connaio", err}
-					}
-					return updatedMsg{}
-				})
-			}
-			return runTerm(map[string]string{"start": "启动服务", "stop": "停止服务", "restart": "重启服务"}[action], func() error { return service(action) })
-		}, huh.NewSelect[string]().Description("在终端中运行，完成后按回车返回").Options(
-			huh.NewOption("重启服务", "restart"), huh.NewOption("启动服务", "start"), huh.NewOption("停止服务", "stop"),
-			huh.NewOption("查看日志", "logs"), huh.NewOption("更新 Connaio", "self-update")).Value(&action))
-	}
-	// the rest read the core: off the loop
-	m.busy, m.title = true, label
-	m.vp.SetContent(dim.Render("读取中…"))
-	switch id {
-	case "status":
-		return capture(label, id)
-	case "nodes":
-		return bg(func() tea.Cmd { return nodesForm(label) })
-	case "profiles":
-		return bg(func() tea.Cmd {
-			action := "use"
-			return ask(label, func() tea.Cmd {
-				if action == "add" {
-					return addForm(label)
-				}
-				return pickProfile(label, action)
-			}, huh.NewSelect[string]().Description(report("profiles")+"\n").
-				Options(huh.NewOption("使用配置", "use"), huh.NewOption("更新订阅", "update"), huh.NewOption("添加订阅", "add"),
-					huh.NewOption("修改订阅地址", "edit"), huh.NewOption("删除配置", "remove")).Value(&action))
-		})
-	case "vpn":
-		return bg(func() tea.Cmd {
-			action := "login"
-			return ask(label, func() tea.Cmd { return vpnForm(action, label) },
-				huh.NewSelect[string]().Description(report("vpns")+"\n").
-					Options(huh.NewOption("登录 VPN", "login"), huh.NewOption("断开 VPN", "logout")).Value(&action))
-		})
-	case "tun":
-		return bg(func() tea.Cmd { return tunForm(label) })
-	case "tunnels":
-		return bg(func() tea.Cmd { return pickTunnel(label) })
-	}
-	return nil
-}
+// --- Client & System service helpers ---
 
-// nodesForm asks for a strategy group, then for one of its nodes, or to test them all.
-func nodesForm(label string) tea.Cmd {
-	return pickGroup(label, func(g group) tea.Cmd {
-		const test = "\x00test" // no node's name
-		node, desc := g.Now, "当前 "+cmp.Or(g.Now, "—")
-		opts := []huh.Option[string]{huh.NewOption(fg(cAccent).Render("测试延迟"), test)}
-		if g.Type == "Selector" {
-			for _, p := range g.All {
-				opts = append(opts, huh.NewOption(p.Name+"  "+dim.Render(delay(p.Delay)), p.Name))
-			}
-		} else { // a subnet group picks by the network, an url-test by delay: the core takes no pick
-			node, desc = test, "自动选择，当前 "+cmp.Or(g.Now, "—")+"；不能手动切换"
-		}
-		return ask(label, func() tea.Cmd {
-			if node == test {
-				return capture(label, "test", g.Name)
-			}
-			return capture(label, "select", g.Name, node)
-		}, huh.NewSelect[string]().Title(g.Name).Description(desc).Options(opts...).Value(&node))
-	})
-}
-
-// addForm asks for a subscription's link and name, then adds it.
-func addForm(label string) tea.Cmd {
-	link, name := "", ""
-	return ask(label, func() tea.Cmd { return capture(label, "profile", "add", link, name) },
-		huh.NewInput().Title("订阅地址").Placeholder("https://…").Value(&link).Validate(func(s string) error {
-			if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
-				return errors.New("以 http:// 或 https:// 开头")
-			}
-			return nil
-		}),
-		huh.NewInput().Title("名称").Placeholder("留空用域名").Value(&name))
-}
-
-// pickTunnel asks for a reverse tunnel, then starts it, or stops it when running.
-func pickTunnel(label string) tea.Cmd {
-	c, err := client0()
-	if err != nil {
-		return failed(label, err)
-	}
-	var tunnels []struct{ Name, State string }
-	if err := c.call(&tunnels, "CoreService.ReverseTunnels"); err != nil {
-		return failed(label, err)
-	}
-	if len(tunnels) == 0 {
-		return show(label, dim.Render("暂无反向隧道"))
-	}
-	var opts []huh.Option[int]
-	for i, t := range tunnels {
-		opts = append(opts, huh.NewOption(t.Name+"  "+dim.Render(cmp.Or(stateLabel[t.State], t.State)), i))
-	}
-	i := 0
-	return ask(label, func() tea.Cmd {
-		action := "stop"
-		if tunnels[i].State == "stopped" {
-			action = "start"
-		}
-		return capture(label, "tunnel", action, tunnels[i].Name)
-	}, huh.NewSelect[int]().Title("要启动或停止的隧道").Options(opts...).Value(&i))
-}
-
-// tunForm switches TUN, all traffic or the programs picked (partial), or adds or removes a program
-// or a user whose traffic TUN takes.
-func tunForm(label string) tea.Cmd {
-	action := "partial on"
-	return ask(label, func() tea.Cmd {
-		switch action {
-		case "add":
-			name := ""
-			return ask(label, func() tea.Cmd { return capture(label, "partial", "add", name) },
-				huh.NewInput().Title("程序名").Placeholder("如 python、git、uv").Value(&name))
-		case "remove":
-			return removeProgram(label)
-		case "add-user", "remove-user":
-			name := ""
-			verb, _, _ := strings.Cut(action, "-")
-			return ask(label, func() tea.Cmd { return capture(label, "tun-users", verb, name) },
-				huh.NewInput().Title("用户名或 UID").Value(&name))
-		}
-		return capture(label, strings.Fields(action)...)
-	}, huh.NewSelect[string]().Description("TUN 模式  "+report("enhanced")+"\n"+report("partial")+"\n走 TUN 的用户  "+report("tun-users")+"\n").Options(
-		huh.NewOption("接管全部流量", "enhanced on"), huh.NewOption("关闭全部接管", "enhanced off"),
-		huh.NewOption("只接管选中的程序", "partial on"), huh.NewOption("关闭部分接管", "partial off"),
-		huh.NewOption("添加程序", "add"), huh.NewOption("移除程序", "remove"),
-		huh.NewOption("添加走 TUN 的用户（仅 Linux）", "add-user"), huh.NewOption("移除走 TUN 的用户", "remove-user")).Value(&action))
-}
-
-// report is what a command prints, for a form's description: the state its choices change, above
-// them with a blank line between.
-func report(args ...string) string {
-	var b bytes.Buffer
-	if err := Main(args, &b); err != nil {
-		return errLine(err)
-	}
-	return unruled(b.String())
-}
-
-// client0 is the menu's client: a call that takes long (the core busy) fails in 10s, not 3 minutes.
 func client0() (*client, error) {
 	c, err := connect(defaultAddr(), os.Getenv("CONNAIO_TOKEN"), "")
 	if err == nil {
@@ -615,300 +1527,16 @@ func client0() (*client, error) {
 	return c, err
 }
 
-type group struct {
-	Name, Type, Now string
-	All             []struct {
-		Name  string
-		Delay int
-	}
-}
-
-// pickProfile asks for a profile, then uses, updates or removes it (asking first), or asks for its
-// new link (action edit; subscriptions only).
-func pickProfile(label, action string) tea.Cmd {
-	c, err := client0()
-	if err != nil {
-		return failed(label, err)
-	}
-	var ps struct {
-		Current  string
-		Profiles []profileEntry
-	}
-	if err := c.call(&ps, "ProfileService.Profiles"); err != nil {
-		return failed(label, err)
-	}
-	var opts []huh.Option[int]
-	for i, p := range ps.Profiles {
-		if (action == "update" || action == "edit") && p.URL == "" {
-			continue // a local profile has no link
-		}
-		name := p.Name
-		if p.ID == ps.Current {
-			name += dim.Render("  使用中")
-		}
-		opts = append(opts, huh.NewOption(name, i))
-	}
-	if len(opts) == 0 {
-		return show(label, dim.Render(map[bool]string{true: "暂无订阅", false: "暂无配置"}[action == "update" || action == "edit"]))
-	}
-	i := opts[0].Value
-	for _, o := range opts {
-		if ps.Profiles[o.Value].ID == ps.Current {
-			i = o.Value // the one in use, first
-		}
-	}
-	return ask(label, func() tea.Cmd {
-		p := ps.Profiles[i]
-		switch action {
-		case "edit":
-			link := p.URL
-			return ask(label, func() tea.Cmd { return capture(label, "profile", "edit", p.ID, link) },
-				huh.NewInput().Title(p.Name+" 的订阅地址").Value(&link).Validate(func(s string) error {
-					if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
-						return errors.New("以 http:// 或 https:// 开头")
-					}
-					return nil
-				}))
-		case "remove":
-			sure := false
-			return ask(label, func() tea.Cmd {
-				if !sure {
-					return show(label, dim.Render("未删除"))
-				}
-				return capture(label, "profile", "remove", p.ID)
-			}, huh.NewConfirm().Title("删除 "+p.Name+"？").Description("配置文件一并删除，无法恢复").Affirmative("删除").Negative("取消").Value(&sure))
-		}
-		return capture(label, "profile", action, p.ID)
-	}, huh.NewSelect[int]().Title(map[string]string{"use": "要使用的配置", "update": "要更新的订阅", "edit": "要修改地址的订阅", "remove": "要删除的配置"}[action]).Options(opts...).Value(&i))
-}
-
-// pickGroup asks for a strategy group, then hands it to next.
-func pickGroup(title string, next func(group) tea.Cmd) tea.Cmd {
-	c, err := client0()
-	if err != nil {
-		return failed(title, err)
-	}
-	var all []group
-	if err := c.call(&all, "CoreService.Groups"); err != nil {
-		return failed(title, err)
-	}
-	var opts []huh.Option[int]
-	for i, g := range all {
-		if g.Name != "GLOBAL" {
-			opts = append(opts, huh.NewOption(g.Name+"  "+dim.Render("→ "+cmp.Or(g.Now, "—")), i))
-		}
-	}
-	if len(opts) == 0 {
-		return show(title, dim.Render("暂无策略组"))
-	}
-	i := opts[0].Value
-	return ask(title, func() tea.Cmd { return next(all[i]) }, huh.NewSelect[int]().Title("策略组").Options(opts...).Value(&i))
-}
-
-func removeProgram(title string) tea.Cmd {
-	c, err := client0()
-	if err != nil {
-		return failed(title, err)
-	}
-	apps, err := c.programs()
-	if err != nil {
-		return failed(title, err)
-	}
-	if len(apps) == 0 {
-		return show(title, dim.Render("没有已添加的程序"))
-	}
-	name := apps[0]
-	return ask(title, func() tea.Cmd { return capture(title, "partial", "remove", name) },
-		huh.NewSelect[string]().Title("要移除的程序").Options(huh.NewOptions(apps...)...).Value(&name))
-}
-
-// vpn signs a subscription's VPN in (EasyConnect with the account typed here, Tailscale with its
-// login link shown), or disconnects one.
-func vpnForm(id, title string) tea.Cmd {
-	c, err := client0()
-	if err != nil {
-		return failed(title, err)
-	}
-	vpns, err := listVPNs(c)
-	if err != nil {
-		return failed(title, err)
-	}
-	var opts []huh.Option[int]
-	for i, v := range vpns {
-		if id == "login" && v.NeedsLogin || id == "logout" && v.connected() {
-			opts = append(opts, huh.NewOption(fmt.Sprintf("%v  %s", v.Proxy["name"], dim.Render(fmt.Sprint(v.Proxy["type"]))), i))
-		}
-	}
-	if len(opts) == 0 {
-		return show(title, dim.Render(map[string]string{"login": "没有待登录的 VPN", "logout": "没有已连接的 VPN"}[id]))
-	}
-	i := opts[0].Value
-	return ask(title, func() tea.Cmd {
-		name := fmt.Sprint(vpns[i].Proxy["name"])
-		if id == "logout" {
-			return capture(title, "vpn", "logout", name)
-		}
-		signInWith := func(user, pass, totp string) tea.Cmd {
-			return captureFn(title, func(out io.Writer) error { return signIn(c, name, user, pass, totp, out) })
-		}
-		typ := vpns[i].Proxy["type"]
-		if typ != "easyconnect" && typ != "ruijie" {
-			return signInWith("", "", "")
-		}
-		user, pass, totp := "", "", ""
-		fields := []huh.Field{
-			huh.NewInput().Title("用户名").Value(&user),
-			huh.NewInput().Title("密码").EchoMode(huh.EchoModePassword).Value(&pass),
-		}
-		if typ == "easyconnect" {
-			fields = append(fields, huh.NewInput().Title("TOTP 密钥").Description("没有则留空").EchoMode(huh.EchoModePassword).Value(&totp))
-		}
-		return ask(title, func() tea.Cmd { return signInWith(user, pass, totp) }, fields...)
-	}, huh.NewSelect[int]().Title(map[string]string{"login": "要登录的 VPN", "logout": "要断开的 VPN"}[id]).Options(opts...).Value(&i))
-}
-
-func (m model) View() string {
-	if m.w == 0 {
-		return ""
-	}
-	body := m.contentView()
-	if m.wide() {
-		body = lipgloss.JoinHorizontal(lipgloss.Top, m.menuView(), " ", body)
-	} else if !m.content {
-		body = m.menuView()
-	}
-	return body + "\n" + m.statusline()
-}
-
-func trim(s string, w int) string { return lipgloss.NewStyle().MaxWidth(w).Render(s) }
-
-// keys are what the keys do now, on the bottom edge of the pane at the right.
-func (m model) keys() string {
-	switch {
-	case m.form != nil && picking(m.form):
-		return "↑↓ 选择 · 回车 确定 · ← 或 esc 返回菜单"
-	case m.form != nil:
-		return "回车 确定 · shift+tab 上一项 · esc 返回菜单"
-	case !m.wide() && m.content:
-		return "↑↓ 滚动 · ← 或 esc 返回 · q 退出"
-	case !m.wide():
-		return "↑↓ 移动 · 回车或字母键 打开 · q 退出"
-	}
-	return "↑↓ 移动 · 回车或字母键 打开 · pgup/pgdn 滚动 · q 退出"
-}
-
-// box frames body w wide and h high, the title on the top edge and the keys on the bottom one, both
-// from the left as the text in it is; either left out when it does not fit.
-func box(w, h int, title, keys, body string, pad int) string {
-	edge := fg(cBorder)
-	label := func(s string, st lipgloss.Style, l, r string) string {
-		if s == "" || lipgloss.Width(s)+5 > w {
-			return edge.Render(l + strings.Repeat("─", max(0, w-2)) + r)
-		}
-		return edge.Render(l+"─") + st.Render(" "+s+" ") + edge.Render(strings.Repeat("─", max(0, w-5-lipgloss.Width(s)))+r)
-	}
-	body = lipgloss.NewStyle().MaxWidth(max(0, w-2-2*pad)).Render(body) // cut, not wrapped: a wrapped line would push the rest down
-	sides := lipgloss.NewStyle().Border(lipgloss.RoundedBorder(), false, true).BorderForeground(cBorder).
-		Padding(0, pad).Width(max(0, w-2)).Height(max(0, h-2)).MaxHeight(max(0, h-2))
-	return label(title, fg(cTitle).Bold(true), "╭", "╮") + "\n" + sides.Render(body) + "\n" + label(keys, dim, "╰", "╯")
-}
-
-func (m model) menuView() string {
-	w, keys := menuWidth(), ""
-	if !m.wide() {
-		w, keys = m.w, m.keys()
-	}
-	rows := m.bodyHeight() - 2
-	first := max(0, min(m.cursor-rows/2, len(entries)-rows)) // the cursor kept in view on short windows
-	var lines []string
-	for i := first; i < len(entries) && i < first+rows; i++ {
-		e := entries[i]
-		label := e.label
-		if g := glyph(e.icon); g != "" {
-			label = g + "  " + label
-		}
-		text, note, key := fg(cText), dim, fg(cAccent).Bold(true)
-		if i == m.cursor { // a bar across the pane, no marker
-			text = lipgloss.NewStyle().Foreground(cBase).Background(cAccent).Bold(true)
-			note, key = text.UnsetBold(), text
-		}
-		label = " " + label
-		if !m.wide() && e.note != "" { // a full-width menu has room for what each does
-			label += strings.Repeat(" ", max(iconWidth+12-lipgloss.Width(label), 1))
-			label = text.Render(label) + note.Render(e.note)
-		} else {
-			label = text.Render(label)
-		}
-		pad := strings.Repeat(" ", max(w-2-lipgloss.Width(label)-lipgloss.Width(e.key)-1, 1))
-		lines = append(lines, label+text.Render(pad)+key.Render(e.key)+text.Render(" "))
-	}
-	return box(w, m.bodyHeight(), "", keys, strings.Join(lines, "\n"), 0)
-}
-
-// contentView frames the content as the menu is, the two the same height: the title on its top
-// edge, the content from the line the first entry is on.
-func (m model) contentView() string {
-	body := m.vp.View()
-	if m.form != nil {
-		body = m.form.View()
-	}
-	body = lipgloss.NewStyle().MaxWidth(m.paneWidth()).MaxHeight(m.paneHeight()).Render(body)
-	keys := ""
-	if m.wide() || m.content {
-		keys = m.keys()
-	}
-	return box(m.contentWidth(), m.bodyHeight(), m.title, keys, body, 1)
-}
-
-// statusline is the head as lualine draws it: the mode in a colored block, the state on a band
-// across the screen, Connaio's name at the right end.
-func (m model) statusline() string {
-	band := lipgloss.NewStyle().Background(cSurface)
-	edge := func(s string, f, b lipgloss.Color) string {
-		st := lipgloss.NewStyle().Foreground(f)
-		if b != "" {
-			st = st.Background(b)
-		}
-		return st.Render(glyph(s))
-	}
-	icon := glyph(entries[1].icon)
-	if icon != "" {
-		icon += " "
-	}
-	// the ends half a cell in, a half block each: from the middle of the cell, where the panes' edges are drawn
-	left := fg(m.head.color).Render("▐") + lipgloss.NewStyle().Foreground(cBase).Background(m.head.color).Bold(true).Render(icon+m.head.mode+" ") +
-		edge("\ue0b4", m.head.color, cSurface)
-	for i, p := range m.head.parts {
-		if i > 0 {
-			left += band.Foreground(cBorder).Render(" │")
-		}
-		left += band.Foreground(cMuted).Render(" "+p.k+" ") + band.Foreground(cmp.Or(p.c, cText)).Render(p.v)
-	}
-	right := edge("\ue0b6", cAccent, cSurface) + lipgloss.NewStyle().Foreground(cBase).Background(cAccent).Bold(true).Render(" Connaio") + fg(cAccent).Render("▌")
-	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
-	if gap < 1 { // no room for the name: the state cut to the screen, the band still to its edge
-		left, right = trim(left, max(0, m.w-1)), fg(cSurface).Render("▌")
-		gap = max(0, m.w-lipgloss.Width(left)-1)
-	}
-	return left + band.Render(strings.Repeat(" ", max(0, gap))) + right // the band across the screen, as wide as the panes
-}
-
-// summary is the status line: the service's state and the core's, its mode and profile.
 func summary() head {
-	h := head{mode: "离线", color: cWarn}
+	h := head{mode: "未连接", color: cWarn}
 	if systemd() {
 		active, _ := exec.Command("systemctl", systemctl("is-active", "connaio")...).Output()
-		enabled, _ := exec.Command("systemctl", systemctl("is-enabled", "connaio")...).Output()
 		state := map[string]part{"active": {"服务", "运行中", cOK}, "inactive": {"服务", "未运行", cWarn}, "failed": {"服务", "出错", cErr}}
 		svc, ok := state[strings.TrimSpace(string(active))]
 		if !ok {
 			svc = part{"服务", "未安装", cWarn}
 		}
-		boot := part{"开机启动", "否", cWarn}
-		if strings.TrimSpace(string(enabled)) == "enabled" {
-			boot = part{"开机启动", "是", ""}
-		}
-		h.parts = append(h.parts, svc, boot)
+		h.parts = append(h.parts, svc)
 	} else if _, err := os.Stat(initScript); err == nil {
 		svc := part{"服务", "运行中", cOK}
 		if exec.Command(initScript, "status").Run() != nil {
@@ -918,7 +1546,9 @@ func summary() head {
 	}
 	c, err := client0()
 	if err != nil {
-		h.parts = append(h.parts, part{"内核", "读不到访问令牌", cWarn})
+		if strings.Contains(err.Error(), "无权限") {
+			h.mode = "无权限"
+		}
 		return h
 	}
 	var st struct {
@@ -948,15 +1578,30 @@ func summary() head {
 	return h
 }
 
-// initScript and initLog are the service where there is no systemd, as install.sh puts it.
+type termRun func() error
+
+func (f termRun) Run() error {
+	err := f()
+	if err != nil {
+		fmt.Println(errLine(err))
+	}
+	fmt.Print(dim.Render("\n↩ 按回车返回菜单 "))
+	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+	return err
+}
+func (termRun) SetStdin(io.Reader)  {}
+func (termRun) SetStdout(io.Writer) {}
+func (termRun) SetStderr(io.Writer) {}
+
+func runTerm(sess uint64, title string, fn func() error) tea.Cmd {
+	return tea.Exec(termRun(fn), func(err error) tea.Msg { return doneMsg{sess, title, err} })
+}
+
 const (
 	initScript = "/etc/init.d/connaio"
 	initLog    = "/var/log/connaio.log"
 )
 
-// systemd says systemd runs this system: not so in most containers. On a user's own install, that
-// the user's service is there: install.sh writes its unit only when systemctl --user works, and
-// runs it in the background otherwise.
 func systemd() bool {
 	if home, err := os.UserHomeDir(); err == nil && own() {
 		_, err = os.Stat(filepath.Join(home, ".config/systemd/user/connaio.service"))
@@ -966,7 +1611,6 @@ func systemd() bool {
 	return err == nil
 }
 
-// service starts, stops or restarts the service, through systemd or else its init script.
 func service(action string) error {
 	switch {
 	case own() && !systemd():
@@ -977,7 +1621,6 @@ func service(action string) error {
 	return system("systemctl", systemctl(action, "connaio")...)
 }
 
-// logs prints the service's last 50 lines of log.
 func logs() error {
 	switch {
 	case own() && systemd():
@@ -997,20 +1640,16 @@ func logs() error {
 	return system("journalctl", "-u", "connaio", "-n", "50", "--no-pager")
 }
 
-// exe is this binary's path, links resolved.
 func exe() string {
 	p, _ := os.Executable()
 	return p
 }
 
-// own says this is a user's own install, as install.sh puts one without root in ~/.local/share:
-// its service is that user's (systemctl --user), run without sudo.
 func own() bool {
 	home, err := os.UserHomeDir()
 	return err == nil && os.Geteuid() != 0 && strings.HasPrefix(exe(), filepath.Join(home, ".local/share/connaio")+"/")
 }
 
-// systemctl is args for systemctl, for the user's own service on a user's own install.
 func systemctl(args ...string) []string {
 	if own() {
 		return append([]string{"--user"}, args...)
@@ -1018,8 +1657,6 @@ func systemctl(args ...string) []string {
 	return args
 }
 
-// system runs a system command on the plain terminal, through sudo unless root or a user's own
-// install: the service is root's.
 func system(name string, args ...string) error {
 	if os.Geteuid() != 0 && !own() {
 		name, args = "sudo", append([]string{"-E", name}, args...)
