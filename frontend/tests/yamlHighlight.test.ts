@@ -179,4 +179,8 @@ test("findOverriddenLines marks only overridden sections, partial VPN fields, pa
     { start: 6, count: 1 },
     { start: 9, count: 1 },
   ]);
+
+  const appendOverride = override.replace("prepend-proxies:", "append-proxies:");
+  const appendMarked = [...findOverriddenLines(built, appendOverride, base)].sort((a, b) => a - b).map((i) => builtArr[i].trim());
+  assert.deepEqual(appendMarked, marked);
 });

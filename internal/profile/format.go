@@ -23,8 +23,8 @@ var topSectionOrder = []string{
 	"proxies", "proxy-providers", "proxy-groups",
 	"reverse-tunnels", "tunnels", "listeners",
 	"rule-providers", "rules", "sub-rules", "profile",
-	"prepend-proxies", "patch-proxies", "remove-proxies",
-	"prepend-proxy-groups", "replace-proxy-groups", "group-members", "remove-proxy-groups",
+	"prepend-proxies", "append-proxies", "patch-proxies", "remove-proxies",
+	"prepend-proxy-groups", "append-proxy-groups", "replace-proxy-groups", "group-members", "remove-proxy-groups",
 	"prepend-rules", "append-rules", "remove-rules",
 }
 
@@ -41,14 +41,16 @@ var captureKeyOrder = []string{"mode", "processes"}
 var namedSeqKeys = map[string]bool{
 	"proxies": true, "proxy-groups": true, "reverse-tunnels": true,
 	"tunnels": true, "listeners": true,
-	"prepend-proxies": true, "prepend-proxy-groups": true,
+	"prepend-proxies": true, "append-proxies": true,
+	"prepend-proxy-groups": true, "append-proxy-groups": true,
 }
 
 var spacedItemSections = map[string]bool{
 	"proxies": true, "proxy-groups": true, "reverse-tunnels": true,
 	"tunnels": true, "listeners": true,
 	"proxy-providers": true, "rule-providers": true,
-	"prepend-proxies": true, "prepend-proxy-groups": true,
+	"prepend-proxies": true, "append-proxies": true,
+	"prepend-proxy-groups": true, "append-proxy-groups": true,
 	"replace-proxy-groups": true, "patch-proxies": true,
 }
 

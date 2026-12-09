@@ -291,13 +291,13 @@ func TestUserItems(t *testing.T) {
 	_ = yaml.Unmarshal(b, &cfg)
 	proxies := cfg["proxies"].([]any)
 	groups := cfg["proxy-groups"].([]any)
-	if proxies[0].(map[string]any)["name"] != "my-ss" || len(proxies) != 2 {
+	if len(proxies) != 2 || proxies[1].(map[string]any)["name"] != "my-ss" {
 		t.Fatalf("proxies: %v", proxies)
 	}
-	if groups[0].(map[string]any)["name"] != "自动" {
-		t.Fatalf("user group first: %v", groups)
+	if groups[1].(map[string]any)["name"] != "自动" {
+		t.Fatalf("user group last: %v", groups)
 	}
-	if members := groups[1].(map[string]any)["proxies"].([]any); members[0] != "my-ss" || members[1] != "hk" {
+	if members := groups[0].(map[string]any)["proxies"].([]any); members[0] != "my-ss" || members[1] != "hk" {
 		t.Fatalf("group-members prepends into the subscription group: %v", members)
 	}
 	if cfg["group-members"] != nil || cfg["reverse-tunnels"].([]any)[0].(map[string]any)["name"] != "vps" {
@@ -674,7 +674,7 @@ func TestGUIProxiesAreWrittenNameTypeServerFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, _ := s.Override()
-	want := "prepend-proxies:\n    - name: VPN\n      type: easyconnect\n      server: g\n      port: 443\n      username: u\n      password: p\n      udp: true\n"
+	want := "append-proxies:\n    - name: VPN\n      type: easyconnect\n      server: g\n      port: 443\n      username: u\n      password: p\n      udp: true\n"
 	if !strings.Contains(text, want) {
 		t.Errorf("override:\n%s", text)
 	}
@@ -713,10 +713,10 @@ func TestEditGroup(t *testing.T) {
 	for _, g := range groups {
 		names = append(names, groupName(g))
 	}
-	if !slices.Equal(names, []string{"U", "X", "G"}) {
+	if !slices.Equal(names, []string{"X", "G", "U"}) {
 		t.Fatalf("groups %v", names)
 	}
-	g, u := groups[2].(map[string]any), groups[0].(map[string]any)
+	g, u := groups[1].(map[string]any), groups[2].(map[string]any)
 	if g["default"] != "X" || len(g["rules"].(map[string]any)) != 1 || g["rules"].(map[string]any)["SSID:b"] != "DIRECT" {
 		t.Fatalf("G = %v", g)
 	}
@@ -1059,7 +1059,7 @@ rules:
 		t.Fatal(err)
 	}
 	cfg = built()
-	if got := types(cfg); !slices.Equal(got, []string{"校园网:easyconnect", "ts:reject", "keyed:tailscale"}) {
+	if got := types(cfg); !slices.Equal(got, []string{"ts:reject", "keyed:tailscale", "校园网:easyconnect"}) {
 		t.Fatalf("signed in: proxies = %v", got)
 	}
 }

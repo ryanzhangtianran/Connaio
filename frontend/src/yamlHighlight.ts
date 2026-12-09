@@ -308,7 +308,7 @@ export function parseOutline(text: string): TocSection[] {
   }
 
   const sections: (TocSection & { _scalar?: boolean; _firstKey?: string })[] = [];
-  const namedSeq = new Set(["proxies", "proxy-groups", "prepend-proxies", "prepend-proxy-groups", "listeners", "tunnels", "reverse-tunnels"]);
+  const namedSeq = new Set(["proxies", "proxy-groups", "prepend-proxies", "append-proxies", "prepend-proxy-groups", "append-proxy-groups", "listeners", "tunnels", "reverse-tunnels"]);
   const mapChildren = new Set(["proxy-providers", "rule-providers", "sub-rules"]);
   const countOnly = new Set(["rules", "prepend-rules", "append-rules", "hosts"]);
   const nameInFlow = /(?:^|[{,\s])name\s*:\s*(?:"([^"]+)"|'([^']+)'|([^,}#]+))/;
@@ -680,9 +680,9 @@ export function findOverriddenLines(builtText: string, overrideText: string, bas
   };
 
   for (const [k, ov] of ovTop) {
-    if (k === "prepend-proxies") {
+    if (k === "prepend-proxies" || k === "append-proxies") {
       markNamedSeq(ov, "proxies");
-    } else if (k === "prepend-proxy-groups") {
+    } else if (k === "prepend-proxy-groups" || k === "append-proxy-groups") {
       markNamedSeq(ov, "proxy-groups");
     } else if (k === "patch-proxies") {
       const btSpan = builtTop.get("proxies");
@@ -732,7 +732,7 @@ export function findOverriddenLines(builtText: string, overrideText: string, bas
           if (want.has(mi.normText)) markLines(out, builtLines, mi.start, mi.end);
         }
       }
-    } else if (k === "prepend-rules") {
+    } else if (k === "prepend-rules" || k === "append-rules") {
       const btSpan = builtTop.get("rules");
       if (!btSpan) continue;
       const counts = new Map<string, number>();

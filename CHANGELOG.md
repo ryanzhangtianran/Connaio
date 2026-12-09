@@ -2,6 +2,14 @@
 
 历史版本已整合为里程碑小版本。每个版本末尾的链接指向对应的 GitHub Release，可下载各平台安装包。
 
+## 2.4.9 · 新增节点与策略组默认追加到末尾
+
+- **本机覆写与配置编辑器**：
+  - 通过界面新增的代理节点、VPN 与策略组改为写入 `append-proxies` / `append-proxy-groups`，合并后排在订阅原有项之后（规则继续使用 `prepend-rules` 以保证优先于 `MATCH` 生效），同时完全兼容已有覆写中的 `prepend-proxies` / `prepend-proxy-groups`。
+  - 配置格式化、目录解析与「完整配置」覆写行高亮同步支持 `append-proxies`、`append-proxy-groups` 与 `append-rules`。
+
+[下载 2.4.9](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.4.9)
+
 ## 2.4.8 · 配置编辑器目录图标与工具栏对齐优化
 
 - **统一配置编辑器**：

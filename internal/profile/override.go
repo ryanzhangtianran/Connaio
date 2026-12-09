@@ -58,8 +58,8 @@ func blockStyle(n *yaml.Node) {
 
 // UserItems lists the GUI-editable parts of the override.
 type UserItems struct {
-	Proxies []map[string]any `json:"proxies"` // prepend-proxies
-	Groups  []map[string]any `json:"groups"`  // prepend-proxy-groups
+	Proxies []map[string]any `json:"proxies"` // append-proxies + legacy prepend-proxies
+	Groups  []map[string]any `json:"groups"`  // append-proxy-groups + legacy prepend-proxy-groups
 	Rules   []string         `json:"rules"`   // prepend-rules
 	Tunnels []map[string]any `json:"tunnels"` // reverse-tunnels
 	Members map[string][]any `json:"members"` // group-members: group -> user proxies prepended into it
@@ -71,16 +71,24 @@ func (s *Store) UserItems() (UserItems, error) {
 		return UserItems{}, err
 	}
 	var raw struct {
-		Proxies []map[string]any `yaml:"prepend-proxies"`
-		Groups  []map[string]any `yaml:"prepend-proxy-groups"`
-		Rules   []string         `yaml:"prepend-rules"`
-		Tunnels []map[string]any `yaml:"reverse-tunnels"`
-		Members map[string][]any `yaml:"group-members"`
+		PreProxies  []map[string]any `yaml:"prepend-proxies"`
+		PostProxies []map[string]any `yaml:"append-proxies"`
+		PreGroups   []map[string]any `yaml:"prepend-proxy-groups"`
+		PostGroups  []map[string]any `yaml:"append-proxy-groups"`
+		Rules       []string         `yaml:"prepend-rules"`
+		Tunnels     []map[string]any `yaml:"reverse-tunnels"`
+		Members     map[string][]any `yaml:"group-members"`
 	}
 	if err := yaml.Unmarshal([]byte(text), &raw); err != nil {
 		return UserItems{}, err
 	}
-	return UserItems(raw), nil
+	return UserItems{
+		Proxies: append(raw.PreProxies, raw.PostProxies...),
+		Groups:  append(raw.PreGroups, raw.PostGroups...),
+		Rules:   raw.Rules,
+		Tunnels: raw.Tunnels,
+		Members: raw.Members,
+	}, nil
 }
 
 // EditProxy changes the named proxy by patch (only the edited fields; a null removes one). A
@@ -89,18 +97,20 @@ func (s *Store) UserItems() (UserItems, error) {
 // fields left alone keep following the subscription.
 func (s *Store) EditProxy(name string, patch map[string]any) error {
 	return s.editOverride(func(root *yaml.Node) error {
-		seq := listOf(root, "prepend-proxies")
-		if i := findNamed(seq, name); i >= 0 {
-			var proxy map[string]any
-			if err := seq.Content[i].Decode(&proxy); err != nil {
-				return err
+		for _, key := range []string{"append-proxies", "prepend-proxies"} {
+			seq := listOf(root, key)
+			if i := findNamed(seq, name); i >= 0 {
+				var proxy map[string]any
+				if err := seq.Content[i].Decode(&proxy); err != nil {
+					return err
+				}
+				applyPatch(proxy, patch)
+				if err := seq.Content[i].Encode(proxy); err != nil {
+					return err
+				}
+				orderKeys(seq.Content[i])
+				return nil
 			}
-			applyPatch(proxy, patch)
-			if err := seq.Content[i].Encode(proxy); err != nil {
-				return err
-			}
-			orderKeys(seq.Content[i])
-			return nil
 		}
 		patches := child(root, "patch-proxies", yaml.MappingNode)
 		if patches.Kind != yaml.MappingNode {
@@ -115,17 +125,17 @@ func (s *Store) EditProxy(name string, patch map[string]any) error {
 	})
 }
 
-// AddProxy adds a node and puts it at the front of each of groups.
+// AddProxy appends a user node to append-proxies and puts it at the front of each of groups.
 func (s *Store) AddProxy(proxy map[string]any, groups []string) error {
 	name, _ := proxy["name"].(string)
 	if name == "" {
 		return errors.New("代理名称不能为空")
 	}
 	return s.editOverride(func(root *yaml.Node) error {
-		if findNamed(listOf(root, "prepend-proxies"), name) >= 0 {
+		if findNamed(listOf(root, "append-proxies"), name) >= 0 || findNamed(listOf(root, "prepend-proxies"), name) >= 0 {
 			return fmt.Errorf("已存在名为 %s 的代理", name)
 		}
-		if err := appendItem(root, "prepend-proxies", proxy); err != nil {
+		if err := appendItem(root, "append-proxies", proxy); err != nil {
 			return err
 		}
 		members := child(root, "group-members", yaml.MappingNode)
@@ -142,10 +152,16 @@ func (s *Store) AddProxy(proxy map[string]any, groups []string) error {
 // remove-proxies instead, which Merge applies.
 func (s *Store) RemoveProxy(name string) error {
 	return s.editOverride(func(root *yaml.Node) error {
-		if findNamed(listOf(root, "prepend-proxies"), name) < 0 {
+		found := false
+		for _, key := range []string{"append-proxies", "prepend-proxies"} {
+			if findNamed(listOf(root, key), name) >= 0 {
+				removeNamed(root, key, name)
+				found = true
+			}
+		}
+		if !found {
 			return listName(root, "remove-proxies", name)
 		}
-		removeNamed(root, "prepend-proxies", name)
 		if members := valueOf(root, "group-members"); members != nil && members.Kind == yaml.MappingNode {
 			for i := 1; i < len(members.Content); i += 2 {
 				seq := members.Content[i]
@@ -165,10 +181,10 @@ func (s *Store) AddGroup(group map[string]any) error {
 		return fmt.Errorf("%s 是内置策略，不能用作策略组名称", name)
 	}
 	return s.editOverride(func(root *yaml.Node) error {
-		if findNamed(listOf(root, "prepend-proxy-groups"), name) >= 0 {
+		if findNamed(listOf(root, "append-proxy-groups"), name) >= 0 || findNamed(listOf(root, "prepend-proxy-groups"), name) >= 0 {
 			return fmt.Errorf("已存在名为 %s 的策略组", name)
 		}
-		return appendItem(root, "prepend-proxy-groups", group)
+		return appendItem(root, "append-proxy-groups", group)
 	})
 }
 
@@ -184,9 +200,11 @@ func (s *Store) EditGroup(name string, group map[string]any) error {
 	orderKeys(&n)
 	return s.editOverride(func(root *yaml.Node) error {
 		dropMembers(root, name) // the edit lists them where they are to be, or leaves them out
-		if seq := listOf(root, "prepend-proxy-groups"); findNamed(seq, name) >= 0 {
-			seq.Content[findNamed(seq, name)] = &n
-			return nil
+		for _, key := range []string{"append-proxy-groups", "prepend-proxy-groups"} {
+			if seq := listOf(root, key); findNamed(seq, name) >= 0 {
+				seq.Content[findNamed(seq, name)] = &n
+				return nil
+			}
 		}
 		groups := child(root, "replace-proxy-groups", yaml.MappingNode)
 		if groups.Kind != yaml.MappingNode {
@@ -200,10 +218,16 @@ func (s *Store) EditGroup(name string, group map[string]any) error {
 // RemoveGroup deletes a user group, or lists a profile's group under remove-proxy-groups.
 func (s *Store) RemoveGroup(name string) error {
 	return s.editOverride(func(root *yaml.Node) error {
-		if findNamed(listOf(root, "prepend-proxy-groups"), name) < 0 {
+		found := false
+		for _, key := range []string{"append-proxy-groups", "prepend-proxy-groups"} {
+			if findNamed(listOf(root, key), name) >= 0 {
+				removeNamed(root, key, name)
+				found = true
+			}
+		}
+		if !found {
 			return listName(root, "remove-proxy-groups", name)
 		}
-		removeNamed(root, "prepend-proxy-groups", name)
 		dropMembers(root, name) // a group made again under the name starts without them
 		return nil
 	})
