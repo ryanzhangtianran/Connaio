@@ -660,8 +660,8 @@ tr.muted td.rule-actions { text-decoration: none; }
   border: 0; background: none; padding: 4px 6px 4px 2px; text-align: left; font-size: 12px; cursor: pointer;
 }
 .toc-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toc-meta { flex: none; display: inline-flex; align-items: center; gap: 5px; }
-.toc-count { flex: none; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.toc-meta { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.toc-count { flex: none; min-width: 22px; text-align: right; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .toc-children { display: flex; flex-direction: column; gap: 1px; padding-left: 18px; margin: 1px 0 3px; }
 .toc-child {
   border: 0; background: none; border-radius: 5px; padding: 3px 6px; text-align: left;

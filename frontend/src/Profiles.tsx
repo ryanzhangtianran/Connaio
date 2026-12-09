@@ -373,10 +373,12 @@ export default function Profiles() {
                       <button type="button" className="toc-btn" title={`${s.label}（第 ${s.line + 1} 行${hasOv ? " · 含本机覆写" : ""}）`}
                         onClick={() => jumpTo(s.line, s.offset, s.endOffset)}>
                         <span className="toc-label">{s.label}</span>
-                        <span className="toc-meta">
-                          {hasOv && <i className="ov-dot" aria-hidden="true" />}
-                          {s.count !== undefined && <span className="toc-count">{s.count}</span>}
-                        </span>
+                        {(hasOv || s.count !== undefined) && (
+                          <span className="toc-meta">
+                            {hasOv && <i className="ov-dot" aria-hidden="true" />}
+                            <span className="toc-count">{s.count ?? ""}</span>
+                          </span>
+                        )}
                       </button>
                     </div>
                     {open && s.children.length > 0 && (
