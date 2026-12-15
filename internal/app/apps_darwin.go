@@ -82,11 +82,12 @@ func execPath(pid int) string {
 
 // PickApp lets the user choose an app in Finder and returns its executable name.
 func (s *SettingsService) PickApp() (ProcessChoice, error) {
+	// Let macOS treat application packages as files. An extension filter can
+	// disable every bundle; validate the selection via its Info.plist instead.
 	path, err := application.Get().Dialog.OpenFile().
 		SetTitle("选择应用").
 		SetDirectory("/Applications").
 		CanChooseFiles(true).
-		AddFilter("应用程序", "*.app").
 		PromptForSingleSelection()
 	if err != nil || path == "" {
 		return ProcessChoice{}, err

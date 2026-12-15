@@ -31,6 +31,8 @@ prepend-rules:
   - IP-CIDR,10.0.0.0/8,VPN,no-resolve
   - RUIJIE,RJ,RJ
   - PROCESS-ANCESTOR,ghostty,N
+  - AND,((PROCESS-ANCESTOR,Claude),(DST-PORT,80/443)),N
+  - AND,((PROCESS-NAME,Chrome),(DST-PORT,80/443)),N
 reverse-tunnels:
   - name: t
     type: wireguard
@@ -41,12 +43,12 @@ reverse-tunnels:
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"enable: true", "name: N", "DOMAIN,a.com,DIRECT"} {
+	for _, want := range []string{"enable: true", "name: N", "DOMAIN,a.com,DIRECT", "PROCESS-NAME,Chrome"} {
 		if !strings.Contains(clash, want) || strings.Contains(connaio, want) {
 			t.Errorf("%q should be in the Clash part only:\n%s\n---\n%s", want, clash, connaio)
 		}
 	}
-	for _, want := range []string{"use-system-resolvers", "name: VPN", "name: RJ", "10.0.0.0/8,VPN", "RUIJIE,RJ,RJ", "PROCESS-ANCESTOR", "reverse-tunnels"} {
+	for _, want := range []string{"use-system-resolvers", "name: VPN", "name: RJ", "10.0.0.0/8,VPN", "RUIJIE,RJ,RJ", "PROCESS-ANCESTOR,ghostty", "PROCESS-ANCESTOR,Claude", "reverse-tunnels"} {
 		if !strings.Contains(connaio, want) || strings.Contains(clash, want) {
 			t.Errorf("%q should be in the Connaio part only:\n%s\n---\n%s", want, clash, connaio)
 		}

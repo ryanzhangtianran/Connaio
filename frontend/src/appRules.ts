@@ -23,18 +23,24 @@ export function ruleTargets(groups: Group[]) {
   };
 }
 
-// The rules API returns display types, while overrides use the YAML spelling.
-export function appMatch(type: string) {
-  switch (type) {
-    case "ProcessName": case "PROCESS-NAME": return { path: false, children: false };
-    case "ProcessAncestor": case "PROCESS-ANCESTOR": return { path: false, children: true };
-    case "ProcessPath": case "PROCESS-PATH": return { path: true, children: false };
-    case "ProcessAncestorPath": case "PROCESS-ANCESTOR-PATH": return { path: true, children: true };
-    default: return null;
-  }
+export const ruleTypes = ["DOMAIN-SUFFIX", "DOMAIN", "DOMAIN-KEYWORD", "DOMAIN-REGEX", "DOMAIN-WILDCARD", "GEOSITE", "IP-CIDR", "IP-CIDR6", "SRC-IP-CIDR", "GEOIP", "IP-ASN",
+  "DST-PORT", "SRC-PORT", "PROCESS-NAME", "PROCESS-PATH", "PROCESS-ANCESTOR", "PROCESS-ANCESTOR-PATH", "IN-NAME", "IN-TYPE", "NETWORK", "RULE-SET"];
+export const ipTypes = new Set(["IP-CIDR", "IP-CIDR6", "GEOIP", "IP-ASN"]); // these take no-resolve
+
+// The form must be lossless. Nested conditions, regexes with commas and other
+// unsupported options belong in the full-line editor instead.
+export function formRule(rule: string) {
+  const [type, value, policy, ...opts] = rule.split(",");
+  if (!ruleTypes.includes(type) || !value || !policy) return null;
+  if (opts.length && !(ipTypes.has(type) && opts.length === 1 && opts[0] === "no-resolve")) return null;
+  return { type, value, policy, noResolve: opts.length === 1 };
 }
 
-export function appType(path: boolean, children: boolean) {
-  if (path) return children ? "PROCESS-ANCESTOR-PATH" : "PROCESS-PATH";
-  return children ? "PROCESS-ANCESTOR" : "PROCESS-NAME";
+// Accept a single pasted YAML list item, not several rules combined into one.
+export function manualRule(text: string) {
+  const line = text.trim().replace(/^-\s+/, "");
+  if (/[\r\n]/.test(line) || !/^[A-Za-z][\w-]*,/.test(line)) return "";
+  const [type, ...parts] = line.split(",");
+  if (parts.length < (type.toUpperCase() === "MATCH" ? 1 : 2) || !parts[0].trim() || !parts[parts.length - 1].trim()) return "";
+  return line;
 }

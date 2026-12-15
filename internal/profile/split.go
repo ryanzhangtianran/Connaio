@@ -54,8 +54,19 @@ func str(v any) string { s, _ := v.(string); return s }
 func connaioItem(key string, item *yaml.Node, names map[string]bool) bool {
 	switch {
 	case strings.HasSuffix(key, "rules"): // rules, prepend-, append-, remove-rules: lines
-		typ, _, _ := strings.Cut(item.Value, ",")
-		return slices.Contains(connaioRules, strings.ToUpper(strings.TrimSpace(typ))) || names[RuleTarget(item.Value)]
+		rule := strings.ToUpper(item.Value)
+		typ, _, _ := strings.Cut(rule, ",")
+		typ = strings.TrimSpace(typ)
+		// A Web-only application rule nests PROCESS-ANCESTOR inside AND.
+		switch typ {
+		case "AND", "OR", "NOT", "SUB-RULE":
+			for _, nested := range connaioRules {
+				if strings.Contains(rule, "("+nested+",") {
+					return true
+				}
+			}
+		}
+		return slices.Contains(connaioRules, typ) || names[RuleTarget(item.Value)]
 	case item.Kind == yaml.ScalarNode: // remove-proxies, remove-proxy-groups: names
 		return names[item.Value]
 	case item.Kind == yaml.MappingNode: // a node or group

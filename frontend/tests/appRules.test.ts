@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appMatch, appType, ruleTargets } from "../src/appRules.ts";
+import { formRule, manualRule, ruleTargets } from "../src/appRules.ts";
 
 test("a fixed exit is a unique standalone node, not the selected group or a provider-only member", () => {
   const node = { name: "🇺🇸 US 01", type: "Shadowsocks" };
@@ -11,12 +11,16 @@ test("a fixed exit is a unique standalone node, not the selected group or a prov
   assert.deepEqual(ruleTargets(groups), { nodes: [node.name], groups: ["自动"] });
 });
 
-test("application scope round-trips between the live table and the saved rule without losing paths", () => {
-  for (const [live, yaml] of [["ProcessAncestor", "PROCESS-ANCESTOR"], ["ProcessName", "PROCESS-NAME"], ["ProcessPath", "PROCESS-PATH"], ["ProcessAncestorPath", "PROCESS-ANCESTOR-PATH"]]) {
-    const match = appMatch(live)!;
-    assert.deepEqual(match, appMatch(yaml));
-    assert.equal(appType(match.path, match.children), yaml);
+test("manual rules keep nested conditions, process names and fixed exits intact", () => {
+  for (const rule of ["AND,((PROCESS-ANCESTOR,Claude),(DST-PORT,80/443)),HOME", "DOMAIN-REGEX,^a{1,3}$,US 01", "MATCH,DIRECT", "IP-CIDR,10.0.0.0/8,VPN,src,no-resolve"]) {
+    assert.equal(formRule(rule), null);
+    assert.equal(manualRule(`  - ${rule}\n`), rule);
   }
-  assert.equal(appMatch("DomainSuffix"), null);
-  assert.equal(appType(false, true), "PROCESS-ANCESTOR");
+  assert.equal(manualRule("PROCESS-ANCESTOR,Google Chrome,US 01"), "PROCESS-ANCESTOR,Google Chrome,US 01");
+  for (const text of ["", "PROCESS-NAME,Claude", "DOMAIN,,HOME", "DOMAIN,a.com,", "MATCH,DIRECT\nMATCH,REJECT"]) assert.equal(manualRule(text), "");
+});
+
+test("ordinary rules still open in the form with the current policy and flags", () => {
+  assert.deepEqual(formRule("PROCESS-ANCESTOR,Claude,HOME"), { type: "PROCESS-ANCESTOR", value: "Claude", policy: "HOME", noResolve: false });
+  assert.deepEqual(formRule("IP-CIDR,10.0.0.0/8,Ruijie,no-resolve"), { type: "IP-CIDR", value: "10.0.0.0/8", policy: "Ruijie", noResolve: true });
 });
