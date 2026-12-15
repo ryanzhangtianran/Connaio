@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CoreService, DeviceService, EnhancedService, SettingsService, SystemProxyService, ToolService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import type { Activity as ActivityData, DiagSection, Group, IPInfo, LanInfo, Latency, Memory, RepairItem, Service, Status, Usage } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
-import { delayClass, nodesOf } from "./Proxies";
+import { delayClass } from "./Proxies";
+import { nodesOf } from "./appRules";
 import { copyText, errText, size, sizeText, speed, words } from "./format";
 import Dialog from "./Dialog";
 import { ClientIcon, Routes, useWatch } from "./ConnectionViews";

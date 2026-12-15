@@ -153,6 +153,7 @@ type CoreService struct {
 	core      *core.Core
 	store     *profile.Store // for per-proxy metadata such as test-url
 	monitor   connectionMonitor
+	cancel    context.CancelFunc
 	settings  *settingsFile // the 服务状态 card's sites
 	onReady   func() error  // pushes the GUI's config once a core answers
 	onTraffic func(Traffic) // menu bar speed
@@ -177,24 +178,42 @@ type CoreService struct {
 var restarting atomic.Int32
 
 func (s *CoreService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	// Wails owns the single-instance UI. Keep the core lease until shutdown has
+	// finished too, including when the window is already gone during a relaunch.
+	if err := s.core.BeginSession(ctx); err != nil {
+		return err
+	}
+	ctx, s.cancel = context.WithCancel(ctx)
 	go func() { // start in the background so the window shows right away
 		// the streams retry on their own, so they run whatever the first start does: a core that
 		// comes up later (a restart, the crash recovery in streamTraffic) is picked up by them
 		go s.streamLogs(ctx)
 		go s.monitor.sample(ctx, s.fetchConnections)
 		go s.streamMemory(ctx)
+		// An installed service may still be starting or applying the previous
+		// session's idle config. A timeout is not evidence its ports are free.
 		var err error
-		if !headless && daemon.Installed() { // headless: a desktop's daemon, if any, is not this one's
-			if err = s.core.Attach(ctx, daemon.Socket, daemon.LogPath); err != nil {
-				// a daemon that doesn't answer (launchd trouble) must not leave the app proxy-less
-				notify("warning", "root 内核无响应（%v），已切换至内置内核；开启增强模式时将重启 root 内核", err)
-				err = s.core.Start(ctx)
+		for {
+			err = s.connect(ctx)
+			if ctx.Err() != nil {
+				return
 			}
-		} else {
-			err = s.core.Start(ctx)
+			if err == nil || headless || !daemon.Installed() {
+				break
+			}
+			s.setStatus(Status{Error: err.Error() + "，正在重连"})
+			notify("warning", "%v，正在重连；可手动重启内核", err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
 		}
 		if err == nil {
-			err = s.onReady() // a daemon runs its boot config until the GUI hands it the real one
+			err = coreStage("加载用户配置", s.onReady)
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		if err != nil {
 			s.setStatus(Status{Error: err.Error()})
@@ -202,11 +221,29 @@ func (s *CoreService) ServiceStartup(ctx context.Context, _ application.ServiceO
 		} else {
 			s.announce(ctx)
 		}
-		if !headless {
-			go s.updateDaemon()
+		if !headless && err == nil {
+			go s.updateDaemon(ctx)
 		}
 		s.streamTraffic(ctx)
 	}()
+	return nil
+}
+
+// connect chooses exactly one owner for the proxy listeners, including on crash recovery.
+func (s *CoreService) connect(ctx context.Context) error {
+	if !headless && daemon.Installed() {
+		return coreStage("连接 root 内核", func() error { return s.core.Attach(ctx, daemon.Socket, daemon.LogPath) })
+	}
+	return coreStage("启动内置内核", func() error { return s.core.Start(ctx) })
+}
+
+func coreStage(name string, run func() error) error {
+	start := time.Now()
+	err := run()
+	log.Printf("内核：%s（%v）: %v", name, time.Since(start).Round(time.Millisecond), err)
+	if err != nil {
+		return fmt.Errorf("%s失败：%w", name, err)
+	}
 	return nil
 }
 
@@ -256,14 +293,15 @@ var bindPort = regexp.MustCompile(`:(\d+): bind`)
 // ServiceShutdown stops the child core, or puts the daemon back on its boot config so it doesn't
 // keep capturing traffic (TUN) while the GUI is gone.
 func (s *CoreService) ServiceShutdown() error {
+	if s.cancel != nil {
+		s.cancel()
+	}
 	if err := s.monitor.ledger.save(); err != nil {
 		log.Printf("save traffic: %v", err)
 	}
-	if s.core.Daemon() {
-		return s.core.Reload(context.Background(), []byte(daemon.BootConfig))
-	}
-	s.core.Stop()
-	return nil
+	return coreStage("释放内核监听和 TUN", func() error {
+		return s.core.Shutdown([]byte(daemon.BootConfig))
+	})
 }
 
 func (s *CoreService) Status() Status {
@@ -626,7 +664,10 @@ func (s *CoreService) TestGroup(group string) (map[string]int, error) {
 // versions differ, which carry the core's commit. It runs once the window is up and the old core
 // attached, since an administrator prompt holds the main thread; the heartbeat below re-pushes the
 // config to the new one.
-func (s *CoreService) updateDaemon() {
+func (s *CoreService) updateDaemon(parent context.Context) {
+	if parent.Err() != nil {
+		return
+	}
 	bin, err := core.Binary()
 	if err != nil || !s.core.Daemon() {
 		return
@@ -645,7 +686,7 @@ func (s *CoreService) updateDaemon() {
 	var running struct {
 		Version string `json:"version"`
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	if err != nil || len(f) < 3 || s.core.Do(ctx, http.MethodGet, "/version", nil, &running) != nil || running.Version == f[2] {
 		return
@@ -687,7 +728,7 @@ func (s *CoreService) streamTraffic(ctx context.Context) {
 		// a daemon that is gone (an uninstall whose child core then failed to start) leaves a child to start
 		if s.core.Exited() && (!s.core.Daemon() || !daemon.Installed()) {
 			s.setStatus(Status{Error: "内核已退出，正在重启"})
-			if err := s.core.Start(ctx); err != nil {
+			if err := s.connect(ctx); err != nil {
 				s.setStatus(Status{Error: err.Error()}) // why, for the banner over every page
 				notify("error", "内核重启失败：%v", err)
 			}
@@ -705,7 +746,7 @@ func (s *CoreService) streamTraffic(ctx context.Context) {
 // reconnected pushes the config to a core that came back on its own (a crash, launchd restarting
 // the daemon, an update); a restart the GUI made has done that itself.
 func (s *CoreService) reconnected(ctx context.Context) {
-	if restarting.Load() > 0 {
+	if ctx.Err() != nil || restarting.Load() > 0 {
 		return
 	}
 	if err := s.onReady(); err != nil {

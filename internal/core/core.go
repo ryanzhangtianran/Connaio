@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,7 +29,9 @@ type Core struct {
 	Dir  string
 	http *http.Client
 
-	life    sync.Mutex // serialises Start, Stop and Attach
+	life    sync.Mutex // serialises process, controller and config transitions
+	closing atomic.Bool
+	session *os.File
 	mu      sync.Mutex
 	socket  string
 	logPath string
@@ -71,6 +74,12 @@ func (c *Core) Daemon() bool {
 func (c *Core) Attach(ctx context.Context, socket, logPath string) error {
 	c.life.Lock()
 	defer c.life.Unlock()
+	if c.closing.Load() {
+		return ErrClosing
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := c.wait(ctx, nil, logPath, socket); err != nil {
 		return err
 	}
@@ -82,18 +91,21 @@ func (c *Core) Attach(ctx context.Context, socket, logPath string) error {
 
 // wait polls socket until its API answers, the process exits or 15s pass.
 func (c *Core) wait(ctx context.Context, exited <-chan struct{}, logPath, socket string) error {
-	deadline := time.After(15 * time.Second)
+	waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	for {
-		if err := c.probe(ctx, socket); err == nil {
+		err := c.probe(waitCtx, socket)
+		if err == nil {
 			return nil
 		}
 		select {
 		case <-exited:
 			return fmt.Errorf("内核已退出：%s", problems(tail(logPath))) // its log's problem lines; the path is no help shown
-		case <-deadline:
-			return errors.New("内核 15 秒内未响应")
-		case <-ctx.Done():
-			return ctx.Err()
+		case <-waitCtx.Done():
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("内核 15 秒内未响应：%w", err)
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
@@ -120,6 +132,12 @@ func Binary() (string, error) {
 func (c *Core) Start(ctx context.Context) error {
 	c.life.Lock()
 	defer c.life.Unlock()
+	if c.closing.Load() {
+		return ErrClosing
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	bin, err := Binary()
 	if err != nil {
 		return err
@@ -264,6 +282,15 @@ func (c *Core) Validate(ctx context.Context, path string) error {
 // never reads files inside the user's home. force=true: without it the core skips inbound settings
 // (ports, allow-lan); listeners whose address is unchanged are kept either way.
 func (c *Core) Reload(ctx context.Context, config []byte) error {
+	c.life.Lock()
+	defer c.life.Unlock()
+	if c.closing.Load() {
+		return ErrClosing
+	}
+	return c.reload(ctx, config)
+}
+
+func (c *Core) reload(ctx context.Context, config []byte) error {
 	// 60s, not Do's 10s: a config's first load downloads its rule sets and geo databases first
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
@@ -307,6 +334,10 @@ func msgs(text string, keep func(string) bool) []string {
 func (c *Core) Stop() {
 	c.life.Lock()
 	defer c.life.Unlock()
+	c.stopChild()
+}
+
+func (c *Core) stopChild() {
 	c.mu.Lock()
 	cmd, exited := c.cmd, c.exited
 	c.cmd = nil
@@ -345,7 +376,17 @@ func (c *Core) probe(ctx context.Context, socket string) error {
 	if err != nil {
 		return err
 	}
-	resp.Body.Close()
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("/version: %s", resp.Status)
+	}
+	var info Info
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&info); err != nil {
+		return err
+	}
+	if info.Version == "" && info.API == 0 {
+		return errors.New("无效的内核版本响应")
+	}
 	return nil
 }
 

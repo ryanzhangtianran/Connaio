@@ -44,13 +44,14 @@ type EasyConnectTunnel struct {
 	Name    string              `json:"name"`
 	State   string              `json:"state"` // up, connecting, down
 	Error   string              `json:"error"`
-	Kicked  bool                `json:"kicked"` // paused: the gateway kept ending the session, the account probably signed in elsewhere
+	Kicked  bool                `json:"kicked"` // paused: the gateway kept ending the session
 	Address string              `json:"address"`
 	Routing *EasyConnectRouting `json:"routing"`
 
 	// Kicks is how often the gateway ended the session in the last 10 minutes, the last at LastKick.
-	Kicks    int       `json:"kicks"`
-	LastKick time.Time `json:"lastKick"`
+	Kicks      int       `json:"kicks"`
+	LastKick   time.Time `json:"lastKick"`
+	LastReason *int      `json:"lastReason,omitempty"` // raw Ruijie close code; nil when not sent
 }
 
 // EasyConnectRouting is what the gateway routes: traffic outside it is dropped by the gateway.

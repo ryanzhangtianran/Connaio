@@ -70,3 +70,11 @@ func stop(cmd *exec.Cmd, exited <-chan struct{}) {
 		<-exited
 	}
 }
+
+func tryLock(f *os.File) (bool, error) {
+	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err == syscall.EWOULDBLOCK {
+		return false, nil
+	}
+	return err == nil, err
+}

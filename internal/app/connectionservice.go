@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ryanzhangtianran/Connaio/internal/core"
 	"github.com/ryanzhangtianran/Connaio/internal/daemon"
 )
 
@@ -231,6 +232,15 @@ func (s *CoreService) Restart() error {
 	defer restarting.Add(-1)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	// On a failed initial attach the background connector is still waiting.
+	// Repair the service on explicit request; it will apply the user config.
+	if !headless && !s.core.Daemon() && s.core.Exited() && daemon.Installed() {
+		bin, err := core.Binary()
+		if err != nil {
+			return err
+		}
+		return coreStage("重启 root 服务", func() error { return daemon.Restart(bin) })
+	}
 	if s.core.Daemon() {
 		if err := s.core.Do(ctx, http.MethodPost, "/restart", nil, nil); err != nil {
 			return err

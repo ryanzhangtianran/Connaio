@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { CoreService, ProfileService, ToolService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
-import type { Group, Proxy, Status } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
+import type { Group, Status } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import ProxyDialog from "./ProxyDialog";
 import ProxyDiagnose from "./ProxyDiagnose";
 import GroupDialog from "./GroupDialog";
@@ -8,20 +8,10 @@ import { anchorPos, on, useClickAway, useConfirm } from "./hooks";
 import { errText } from "./format";
 import { AddTile } from "./Settings";
 import { Icon } from "./icons";
+import { nodesOf } from "./appRules";
 
-const builtin = new Set(["Direct", "Reject", "RejectDrop", "Compatible", "Pass", "Dns"]);
 let lastTested = 0; // when the page last probed every node on open; not again within 5 minutes
 
-// nodesOf is every non-group member across groups, built-ins (DIRECT, REJECT…) left out.
-export function nodesOf(groups: Group[]): Proxy[] {
-  const groupNames = new Set(groups.map((g) => g.name));
-  const nodes: Proxy[] = [];
-  const seen = new Set<string>();
-  for (const g of groups) for (const p of g.all ?? []) {
-    if (!groupNames.has(p.name) && !builtin.has(p.type) && !seen.has(p.name)) { seen.add(p.name); nodes.push(p); }
-  }
-  return nodes;
-}
 const groupTypes: Record<string, string> = { Selector: "手动选择", URLTest: "自动测速", Fallback: "故障转移", LoadBalance: "负载均衡", Relay: "链式", Subnet: "Subnet 策略组" };
 
 export function delayClass(ms: number) {

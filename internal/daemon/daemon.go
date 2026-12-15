@@ -7,4 +7,4 @@
 package daemon
 
 // BootConfig is what the daemon runs while no GUI is attached: no TUN, nothing captured.
-const BootConfig = "mixed-port: 7890\nmode: rule\nrules:\n  - MATCH,DIRECT\n"
+const BootConfig = "mixed-port: 0\nmode: rule\nrules:\n  - MATCH,DIRECT\n"

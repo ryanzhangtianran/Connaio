@@ -610,6 +610,9 @@ tr.muted td.rule-actions { text-decoration: none; }
 /* rules: the page fills the window and the table scrolls inside its card, header pinned */
 .rules-page { display: flex; flex-direction: column; }
 .rules-card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.app-rule-note { margin: 0 0 10px; }
+.rules-card .seg { flex: none; }
+.form-grid #rule-target { min-width: 0; max-width: 100%; }
 .rules-card .head .label { white-space: nowrap; flex: none; }
 .rules-card .actions { flex: 1; min-width: 0; justify-content: flex-end; }
 .rules-search { flex: 0 1 240px; min-width: 120px; width: 100%; }

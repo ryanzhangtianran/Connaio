@@ -843,6 +843,26 @@ func TestTunnelDirect(t *testing.T) {
 	}
 }
 
+func TestAppRuleFixedNode(t *testing.T) {
+	const rule = "PROCESS-ANCESTOR,Google Chrome,US 01"
+	for _, present := range []bool{true, false} {
+		proxies := []any{map[string]any{"name": "other"}}
+		want := []any{"MATCH,group"}
+		if present {
+			proxies = append(proxies, map[string]any{"name": "US 01"})
+			want = []any{rule, "MATCH,group"}
+		}
+		cfg := Merge(map[string]any{
+			"proxies":      proxies,
+			"proxy-groups": []any{map[string]any{"name": "group", "proxies": []any{"other"}}},
+			"rules":        []any{"MATCH,group"},
+		}, map[string]any{"prepend-rules": []any{rule}})
+		if got := cfg["rules"].([]any); !slices.Equal(got, want) {
+			t.Fatalf("node present=%v: rules %v, want %v", present, got, want)
+		}
+	}
+}
+
 func TestDropDangling(t *testing.T) {
 	// a subscription update dropped A, which an edited group and a dialer-proxy still name
 	profile := map[string]any{

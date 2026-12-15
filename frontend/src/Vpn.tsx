@@ -278,7 +278,8 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
   const connected = () => { if (form.type === "tailscale") onConnected(name); onDone(); };
   const connect = () => run(ProfileService.SetVPN(build() as any, prevName).then(() => { setSaved(true); connected(); }));
   const reconnect = () => run(ProfileService.ReconnectVPN(prevName || name).then(connected));
-  // logging in takes the account from wherever else it is signed in: after a recent kick, ask first
+  // Older cores may not report the reason. Zero is a valid byte, not a missing value.
+  const reason = tunnel && "lastReason" in tunnel && typeof tunnel.lastReason === "number" ? tunnel.lastReason : null;
   const [askKick, setAskKick] = useState(false);
   // a subscription's VPN signs in as the command line does: its node as the subscription has it, plus the account
   const signIn = () => run(ProfileService.LoginVPN(prevName, form.username?.trim() ?? "", form.password ?? "", form["totp-secret"]?.trim() ?? "", form.hostname?.trim() ?? "").then(() => { setSaved(true); connected(); }));
@@ -323,8 +324,11 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
       {tunnel?.address && <Fact label="隧道地址"><span className="selectable">{tunnel.address}</span></Fact>}
       {routing?.dns?.length ? <Fact label="DNS"><span className="selectable">{routing.dns.join("、")}</span></Fact> : null}
     </div>
-    {!tunnel?.kicked && tunnel?.kicks ? <div className="delay-warn small">网关于 {new Date(tunnel.lastKick).toLocaleTimeString("zh-CN", { hour12: false })} 结束会话（10 分钟内 {tunnel.kicks} 次），该账号可能已在其他设备登录；累计 3 次后将暂停自动重连。</div> : null}
-    {tunnel?.kicked && <div className="error small">账号可能已在其他设备登录，自动重连已暂停；退出其他设备后点击「重连」。</div>}
+    {tunnel && (tunnel.kicked || tunnel.kicks > 0) && <div className={tunnel.kicked ? "error small" : "delay-warn small"}>
+      网关已结束会话{tunnel.lastKick && new Date(tunnel.lastKick).getFullYear() > 1 ? `，最近一次：${new Date(tunnel.lastKick).toLocaleString("zh-CN", { hour12: false })}` : ""}
+      {reason !== null ? `（原因码 ${reason}）` : ""}。
+      {tunnel.kicked ? "因 10 分钟内累计断开 3 次，自动重连已暂停。点击「重连」恢复。" : `10 分钟内已断开 ${tunnel.kicks} 次，累计 3 次将暂停自动重连。`}
+    </div>}
   </>) : null;
   // what the gateway or the tailnet offers, picked into the VPN's routes, under the hand-typed ones
   const offered = form.type === "tailscale" ? (live?.state === "up" ? {
@@ -398,7 +402,7 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
       </>}
       {probe.length > 0 && <div className={`small vpn-probe ${/失败|错误|refused|rejected/i.test(probe[0]) ? "error" : "muted"}`}>{probe.join("；")}</div>}
       {askKick && <div className="form delay-warn small" style={{ alignItems: "center" }}>
-        该账号近期在其他设备登录过。继续连接将使其他设备的会话下线。
+        网关曾主动断开连接。若网关限制同时在线，重新登录可能影响其他会话。
         <button className="btn small-btn" disabled={busy} onClick={login}>仍然连接</button>
         <button className="btn small-btn" onClick={() => setAskKick(false)}>取消</button>
       </div>}
@@ -451,7 +455,7 @@ export default function Vpn({ status }: { status: Status }) {
                 <button key={name} className={`tile ${current?.proxy?.name === name ? "selected" : ""}`} onClick={() => setEditing(current?.proxy?.name === name ? null : v)}>
                   <span className="kind">{types[v.proxy?.["connaio-lan"] ? "lan" : String(v.proxy?.type)] ?? ""}</span>
                   <span className="name">{name}</span>
-                  <span className={`foot ${v.kicked ? "delay-bad" : v.kicks ? "delay-warn" : stateClass[state]}`}>{v.kicked ? "别处登录，已暂停" : v.kicks ? `被打断 ${v.kicks} 次` : stateLabel[state]}</span>
+                  <span className={`foot ${v.kicked ? "delay-bad" : v.kicks ? "delay-warn" : stateClass[state]}`}>{v.kicked ? "自动重连已暂停" : v.kicks ? `网关断开 ${v.kicks} 次` : stateLabel[state]}</span>
                 </button>
               );
             })}
