@@ -26,7 +26,7 @@ reverse-tunnels:
 `)
 
 	rules, err := s.Rules()
-	if err != nil || len(rules) != 2 || rules[0].Payload != "example.com" {
+	if err != nil || len(rules) != 2 || rules[0].Type != "RuleSet" || rules[0].Payload != "local_direct_domain" {
 		t.Fatalf("rules %+v %v", rules, err)
 	}
 	if err := s.SetRuleDisabled(0, true); err != nil {

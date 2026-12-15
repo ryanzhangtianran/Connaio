@@ -348,7 +348,7 @@ func (c *Core) stopChild() {
 }
 
 // API is the connaio-core controller API level this GUI needs (its constant.ConnaioAPI).
-const API = 1
+const API = 2
 
 // Info is the core's GET /version: the mihomo release it is based on, and its Connaio API level
 // (0 for a core that predates the field).

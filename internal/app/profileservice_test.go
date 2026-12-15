@@ -110,8 +110,8 @@ func TestUserItemsApplied(t *testing.T) {
 		t.Fatalf("proxy names %v", names)
 	}
 	rules, _ := cs.Rules()
-	if rules[0].Payload != "example.com" || rules[0].Proxy != "自动" {
-		t.Fatalf("rule in the core: %+v", rules[0])
+	if len(rules) == 0 || rules[0].Type != "RuleSet" || rules[0].Payload != "local_自动_domain" || rules[0].Proxy != "自动" {
+		t.Fatalf("rules in the core: %+v", rules)
 	}
 	if tunnels, _ := cs.ReverseTunnels(); len(tunnels) != 1 || tunnels[0].Name != "vps" {
 		t.Fatalf("tunnel in the core: %+v", tunnels)
@@ -219,5 +219,68 @@ func TestOwnRulesSkipDropped(t *testing.T) {
 	}
 	if items, _ := s.UserItems(); len(items.Rules) != 2 {
 		t.Fatalf("UserItems rules %v", items.Rules)
+	}
+}
+
+func TestLocalRuleLifecycle(t *testing.T) {
+	cs, s, _ := startCore(t, "")
+	const ip = "IP-CIDR,192.0.2.5/32,REJECT,no-resolve"
+	const domain = "DOMAIN,example.com,DIRECT"
+	if err := s.AddRule(ip); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddRule(domain); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MoveRule(1, -1); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := cs.Rules()
+	if err != nil || len(rules) != 3 || rules[0].Type != "RuleSet" || rules[0].Proxy != "REJECT" || rules[1].Proxy != "DIRECT" || rules[2].Type != "Match" {
+		t.Fatalf("rules %+v, %v", rules, err)
+	}
+	res, err := cs.Resources()
+	if err != nil || len(res) != 2 || res[0].Vehicle != "File" || res[0].Count != 1 || res[1].Count != 1 {
+		t.Fatalf("resources %+v, %v", res, err)
+	}
+	if err := s.EditRule(0, "IP-CIDR,invalid,DIRECT"); err == nil {
+		t.Fatal("bad IP accepted")
+	}
+	if items, err := s.UserItems(); err != nil || !slices.Equal(items.Rules, []string{ip, domain}) {
+		t.Fatal(items.Rules, err)
+	}
+	if err := s.EditRule(0, "IP-CIDR,192.0.2.6/32,DIRECT"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteRule(1); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := s.UserItems(); err != nil || !slices.Equal(items.Rules, []string{"IP-CIDR,192.0.2.6/32,DIRECT"}) {
+		t.Fatal(items.Rules, err)
+	}
+}
+
+func TestLocalRuleVPNSource(t *testing.T) {
+	dir := t.TempDir()
+	store, err := profile.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &ProfileService{store: store, settings: loadSettings(dir)}
+	p := map[string]any{"name": "Campus", "type": "ruijie"}
+	const saved = "IP-CIDR,192.0.2.5/32,Campus,no-resolve"
+	const extra = "IP-CIDR,192.0.2.6/32,Campus,no-resolve"
+	if err := store.AddProxy(p, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range []string{saved, extra} {
+		if err := store.PrependRule(rule); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.saveDraft(VPN{Proxy: p, Rules: []string{saved}}, "")
+	items, err := s.UserItems()
+	if err != nil || len(items.RuleVPNs) != 1 || items.RuleVPNs[saved] != "Campus" {
+		t.Fatalf("origin=%v err=%v", items.RuleVPNs, err)
 	}
 }

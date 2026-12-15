@@ -41,14 +41,26 @@ func (s *Store) Build(enhanced bool) ([]byte, error) {
 
 // BuildFor returns the merged config for profile id (or the current profile when id is empty).
 func (s *Store) BuildFor(id string, enhanced bool) ([]byte, error) {
-	cfg, err := s.mergedFor(id, enhanced)
+	return s.buildFor(id, enhanced, nil)
+}
+
+// BuildRuntime materializes local providers only for the config being installed.
+// BuildFor remains side-effect free for checking inactive profiles.
+func (s *Store) BuildRuntime(enhanced bool) ([]byte, LocalRules, error) {
+	files := LocalRules{}
+	b, err := s.buildFor("", enhanced, files)
+	return b, files, err
+}
+
+func (s *Store) buildFor(id string, enhanced bool, files LocalRules) ([]byte, error) {
+	cfg, err := s.mergedFor(id, enhanced, files)
 	if err != nil {
 		return nil, err
 	}
 	// process-tun with no processes picked yet captures nothing, and the core refuses it: run without
 	// TUN until some are picked. Value still reads process-tun, so the GUI keeps showing the choice.
 	if capture, _ := cfg["capture"].(map[string]any); capture != nil && capture["mode"] == "process-tun" {
-		if ps, _ := capture["processes"].([]any); len(ps) == 0 {
+		if ps, _ := capture["processes"].([]any); len(ps) == 0 && capture["rule-set"] == nil {
 			capture["mode"] = "system-proxy"
 		}
 	}
@@ -88,7 +100,7 @@ func (s *Store) EditableFor(id string, enhanced bool) ([]byte, error) {
 		}
 		return []byte(raw), nil
 	}
-	cfg, err := s.mergedFor(id, enhanced)
+	cfg, err := s.mergedFor(id, enhanced, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +160,7 @@ func (s *Store) ApplyBuilt(id string, enhanced bool, content string) error {
 		}
 		return s.setContentLocked(id, string(b))
 	}
-	prevCfg, err := s.mergedFor(id, enhanced)
+	prevCfg, err := s.mergedFor(id, enhanced, nil)
 	if err != nil {
 		return err
 	}
@@ -304,10 +316,10 @@ func tunnelDirect(cfg map[string]any) {
 
 // merged is the config as the user set it: defaults, profile and override, aligned with enhanced mode.
 func (s *Store) merged(enhanced bool) (map[string]any, error) {
-	return s.mergedFor("", enhanced)
+	return s.mergedFor("", enhanced, nil)
 }
 
-func (s *Store) mergedFor(id string, enhanced bool) (map[string]any, error) {
+func (s *Store) mergedFor(id string, enhanced bool, files LocalRules) (map[string]any, error) {
 	profile, err := s.loadProfileMap(id)
 	if err != nil {
 		return nil, err
@@ -321,8 +333,14 @@ func (s *Store) mergedFor(id string, enhanced bool) (map[string]any, error) {
 			return nil, fmt.Errorf("覆写无效: %w", err)
 		}
 	}
+	pre, _ := override["prepend-rules"].([]any)
 	cfg := Merge(profile, override)
 	Capture(cfg, enhanced)
+	if files != nil {
+		if err := s.writeLocalRules(cfg, pre, files); err != nil {
+			return nil, err
+		}
+	}
 	return cfg, nil
 }
 

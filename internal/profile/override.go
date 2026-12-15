@@ -58,11 +58,12 @@ func blockStyle(n *yaml.Node) {
 
 // UserItems lists the GUI-editable parts of the override.
 type UserItems struct {
-	Proxies []map[string]any `json:"proxies"` // append-proxies + legacy prepend-proxies
-	Groups  []map[string]any `json:"groups"`  // append-proxy-groups + legacy prepend-proxy-groups
-	Rules   []string         `json:"rules"`   // prepend-rules
-	Tunnels []map[string]any `json:"tunnels"` // reverse-tunnels
-	Members map[string][]any `json:"members"` // group-members: group -> user proxies prepended into it
+	Proxies  []map[string]any  `json:"proxies"`  // append-proxies + legacy prepend-proxies
+	Groups   []map[string]any  `json:"groups"`   // append-proxy-groups + legacy prepend-proxy-groups
+	Rules    []string          `json:"rules"`    // prepend-rules
+	RuleVPNs map[string]string `json:"ruleVPNs"` // visible rule line -> saved VPN name, filled by ProfileService
+	Tunnels  []map[string]any  `json:"tunnels"`  // reverse-tunnels
+	Members  map[string][]any  `json:"members"`  // group-members: group -> user proxies prepended into it
 }
 
 func (s *Store) UserItems() (UserItems, error) {

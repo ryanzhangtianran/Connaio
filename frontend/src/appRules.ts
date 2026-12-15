@@ -44,3 +44,16 @@ export function manualRule(text: string) {
   if (parts.length < (type.toUpperCase() === "MATCH" ? 1 : 2) || !parts[0].trim() || !parts[parts.length - 1].trim()) return "";
   return line;
 }
+
+// The capture filter occupies a core index, but has no entry in the editable
+// config. Keep the original index for the core's enable/disable API.
+export function configuredRules<T extends { index: number; type: string }>(rules: T[], own: string[], vpns: Partial<Record<string, string>> = {}) {
+  const offset = rules[0]?.type === "CaptureFilter" ? 1 : 0;
+  return rules.map((rule) => {
+    const index = rule.index - offset;
+    const source = index >= 0 && index < own.length ? own[index] : undefined;
+    const vpn = source && vpns[source];
+    const origin = index < 0 ? "部分增强" : vpn ? "VPN · " + vpn : source ? "本地覆写" : "配置文件";
+    return { rule, index, source, origin };
+  });
+}

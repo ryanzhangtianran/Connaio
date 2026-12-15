@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formRule, manualRule, ruleTargets } from "../src/appRules.ts";
+import { configuredRules, formRule, manualRule, ruleTargets } from "../src/appRules.ts";
 
 test("a fixed exit is a unique standalone node, not the selected group or a provider-only member", () => {
   const node = { name: "🇺🇸 US 01", type: "Shadowsocks" };
@@ -23,4 +23,17 @@ test("manual rules keep nested conditions, process names and fixed exits intact"
 test("ordinary rules still open in the form with the current policy and flags", () => {
   assert.deepEqual(formRule("PROCESS-ANCESTOR,Claude,HOME"), { type: "PROCESS-ANCESTOR", value: "Claude", policy: "HOME", noResolve: false });
   assert.deepEqual(formRule("IP-CIDR,10.0.0.0/8,Ruijie,no-resolve"), { type: "IP-CIDR", value: "10.0.0.0/8", policy: "Ruijie", noResolve: true });
+});
+
+test("capture is read-only and does not shift local rule edits, even after filtering", () => {
+  const own = ["IP-CIDR,192.0.2.1/32,DIRECT,no-resolve", "DOMAIN,sample.org,DIRECT"];
+  const rules = ["CaptureFilter", "RuleSet", "RuleSet", "RuleSet"].map((type, index) => ({ type, index }));
+  const rows = configuredRules(rules, own, { [own[0]]: "Campus" });
+  assert.deepEqual(rows.map(r => r.origin), ["部分增强", "VPN · Campus", "本地覆写", "配置文件"]);
+  assert.deepEqual(rows.map(r => r.source), [undefined, ...own, undefined]);
+  assert.equal(rows[0].index, -1);
+  const filtered = rows.filter(r => r.source?.includes("sample.org"));
+  assert.equal(filtered[0].index, 1);
+  assert.equal(filtered[0].rule.index, 2);
+  assert.equal(configuredRules([{ type: "RuleSet", index: 0 }], own)[0].source, own[0]);
 });

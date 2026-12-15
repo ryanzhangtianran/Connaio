@@ -81,18 +81,22 @@ func (s *ProfileService) Offered() *Offer {
 	return o
 }
 
-func (s *ProfileService) build() ([]byte, error) {
+func (s *ProfileService) build() ([]byte, profile.LocalRules, error) {
 	enhanced := s.settings.Get().Enhanced && (headless || s.core.Daemon()) // as EnhancedService.Enabled: headless, the core is its own child, root as Connaio is
-	return s.store.Build(enhanced)
+	return s.store.BuildRuntime(enhanced)
 }
 
 // WriteConfig builds config.yaml before the core starts; nothing is running yet to reload.
 func (s *ProfileService) WriteConfig() error {
-	b, err := s.build()
+	b, _, err := s.build()
 	if err != nil {
 		return err
 	}
-	return profile.WriteAtomic(s.core.ConfigPath(), b, 0o600) // a torn config.yaml would keep the core down
+	if err := profile.WriteAtomic(s.core.ConfigPath(), b, 0o600); err != nil {
+		return err
+	}
+	s.store.PruneLocalRules(b)
+	return nil
 }
 
 // apply rebuilds the config, has the core binary validate it, then swaps it in and reloads.
@@ -104,7 +108,7 @@ func (s *ProfileService) apply() error {
 }
 
 func (s *ProfileService) applyLocked() error {
-	b, err := s.build()
+	b, files, err := s.build()
 	if err != nil {
 		return err
 	}
@@ -121,15 +125,23 @@ func (s *ProfileService) applyLocked() error {
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 		return readErr
 	}
+	payload := b
+	if s.core.Daemon() {
+		payload, err = files.DaemonPayload(b)
+		if err != nil {
+			return err
+		}
+	}
 	if err := os.Rename(next, path); err != nil {
 		return err
 	}
-	if err := s.core.Reload(context.Background(), b); err != nil {
+	if err := s.core.Reload(context.Background(), payload); err != nil {
 		if errors.Is(readErr, os.ErrNotExist) {
 			return errors.Join(err, os.Remove(path))
 		}
 		return errors.Join(err, profile.WriteAtomic(path, previous, 0o600))
 	}
+	s.store.PruneLocalRules(b)
 	return nil
 }
 
@@ -445,18 +457,42 @@ func (s *ProfileService) edit(change func() error) error {
 }
 
 // UserItems are the proxies, groups, rules and tunnels added from the GUI (kept in the override).
-// Rules are the ones the config kept, in the core's order (see ownRules): the Rules page numbers them as the core does.
+// Rules are the ones the config kept, in the core's order (see ownRules): the Rules page skips the capture filter.
 func (s *ProfileService) UserItems() (profile.UserItems, error) {
 	items, err := s.store.UserItems()
 	if err != nil {
 		return items, err
 	}
 	items.Rules, _, err = s.ownRules()
-	return items, err
+	if err != nil || s.settings == nil {
+		return items, err
+	}
+	// A policy alone is not evidence of origin: any rule can target a VPN.
+	// Only label exact matches in the active VPN's saved routes.
+	items.RuleVPNs = make(map[string]string)
+	drafts := s.settings.Get().VPNs
+	visible := make(map[string]bool, len(items.Rules))
+	for _, line := range items.Rules {
+		visible[line] = true
+	}
+	for _, p := range items.Proxies {
+		name, _ := p["name"].(string)
+		v, ok := drafts[name]
+		if !ok || !isVPN(p) || p["type"] != v.Proxy["type"] {
+			continue
+		}
+		for _, line := range v.Rules {
+			target := profile.RuleTarget(line)
+			if (target == name || target == groupOf(name)) && visible[line] {
+				items.RuleVPNs[line] = name
+			}
+		}
+	}
+	return items, nil
 }
 
-// ownRules are the GUI-added rules the config kept, first in the core's list, and at[i] the
-// prepend-rules index of the core's rule i: Merge drops one whose policy is gone, which would
+// ownRules are the GUI-added rules the config kept, first after the capture filter, and at[i] the
+// prepend-rules index of configured rule i: Merge drops one whose policy is gone, which would
 // otherwise shift every index after it onto the wrong rule.
 func (s *ProfileService) ownRules() (rules []string, at []int, err error) {
 	items, err := s.store.UserItems()
@@ -624,7 +660,7 @@ func (s *ProfileService) RemoveTunnel(name string) error {
 	return s.edit(func() error { return s.store.RemoveTunnel(name) })
 }
 
-// EditRule rewrites the GUI-added rule at index (the core's numbering), where it stands.
+// EditRule rewrites the GUI-added rule at index (excluding the core's capture filter), where it stands.
 func (s *ProfileService) EditRule(index int, rule string) error {
 	return s.edit(func() error {
 		_, at, err := s.ownRules()
@@ -638,7 +674,7 @@ func (s *ProfileService) EditRule(index int, rule string) error {
 	})
 }
 
-// MoveRule moves the GUI-added rule at index (the core's numbering) one place up (delta -1) or
+// MoveRule moves the GUI-added rule at index (excluding the core's capture filter) one place up (delta -1) or
 // down (+1), past the next one shown.
 func (s *ProfileService) MoveRule(index, delta int) error {
 	return s.edit(func() error {
@@ -653,7 +689,7 @@ func (s *ProfileService) MoveRule(index, delta int) error {
 	})
 }
 
-// DeleteRule removes the rule at index (the core's numbering): a GUI-added one from the override,
+// DeleteRule removes the rule at index (excluding the core's capture filter): a GUI-added one from the override,
 // one of the profile's by hiding it, so the profile's other rules keep following the subscription.
 func (s *ProfileService) DeleteRule(index int) error {
 	return s.edit(func() error {
