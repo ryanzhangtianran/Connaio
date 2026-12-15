@@ -20,7 +20,7 @@ func TestHeadlessBuildsTun(t *testing.T) {
 	if err := s.settings.Update(func(st *Settings) { st.Enhanced = true }); err != nil {
 		t.Fatal(err)
 	}
-	b, err := s.build()
+	b, _, err := s.build()
 	if err != nil || !strings.Contains(string(b), "mode: tun") {
 		t.Fatalf("%v\n%s", err, b)
 	}
