@@ -1,4 +1,5 @@
 import { errText, plain, validPort } from "./format";
+import { ruijieMTUError, ruijieMTUPlaceholder } from "./ruijie";
 import { useEffect, useState } from "react";
 import { CoreService, ProfileService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import { Switch } from "./Settings";
@@ -54,7 +55,7 @@ const protocols: Record<string, { label: string; fields: Field[]; noServer?: boo
     ],
   },
   easyconnect: { label: "EasyConnect", fields: [{ key: "username", label: "用户名" }, { key: "password", label: "密码", kind: "password" }, { key: "totp-secret", label: "动态口令密钥", kind: "password" }] },
-  ruijie: { label: "Ruijie", fields: [{ key: "username", label: "用户名" }, { key: "password", label: "密码", kind: "password" }, { key: "realm", label: "认证域" }] },
+  ruijie: { label: "Ruijie", fields: [{ key: "username", label: "用户名" }, { key: "password", label: "密码", kind: "password" }, { key: "realm", label: "认证域" }, { key: "mtu", label: "MTU", kind: "number", placeholder: ruijieMTUPlaceholder }] },
   openvpn: { label: "OpenVPN", noServer: true, editOnly: true, fields: [{ key: "username", label: "用户名" }, { key: "password", label: "密码", kind: "password" }] },
 };
 
@@ -81,6 +82,7 @@ function formOf(p: Record<string, any>): Record<string, any> {
     const x = get(p, f.key);
     if (x !== undefined) v[f.key] = f.kind === "number" ? String(x) : x;
   }
+  if (p.type === "ruijie" && v.mtu === "0") delete v.mtu;
   return v;
 }
 
@@ -116,7 +118,7 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
     }
     for (const f of fields) {
       if (!shown(f)) continue;
-      const x = val(f);
+      const x = f.kind === "number" ? val(f).trim() : val(f);
       if (x === "" || (x === false && !editing) || (f.key === "network" && x === "tcp")) continue;
       set(proxy, f.key, f.kind === "number" ? Number(x) : x);
     }
@@ -157,13 +159,14 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
     <div key={key ?? label} className="form-row"><span>{label}</span>{control}</div>
   );
   const duplicate = !editing && names.includes(v.name);
-  const ready = !!v.name && (!hasServer || (!!v.server && validPort(v.port ?? ""))) && !duplicate;
+  const mtuError = type === "ruijie" ? ruijieMTUError(v.mtu) : "";
+  const ready = !!v.name && (!hasServer || (!!v.server && validPort(v.port ?? ""))) && !duplicate && !mtuError;
 
   return (
     <Dialog title={editing ? `编辑 ${editing.name}` : "添加代理"} className="wide" bodyClass="two-col" locked={dirty || busy} onClose={onClose} foot={<>
       <button className="btn" onClick={() => setMore(!more)}>{more ? "收起更多设置" : "更多设置"}</button>
       <span className="grow" />
-      {error && <span className="small error foot-error" role="alert">{error}</span>}
+      {(mtuError || error) && <span className="small error foot-error" role="alert">{mtuError || error}</span>}
       <button className="btn" onClick={onClose}>取消</button>
       <button className="btn primary" disabled={!ready || busy} onClick={save}>完成</button>
     </>}>
@@ -171,7 +174,7 @@ export default function ProxyDialog({ groups, editing, onClose }: { groups: stri
             <div className="group-title">基本信息</div>
             <div className="plist">
               {row("名称", <input autoFocus placeholder={duplicate ? "已有同名代理" : "必填"} disabled={!!editing} value={v.name ?? ""} onChange={(e) => setV({ ...v, name: e.target.value })} style={duplicate ? { borderColor: "var(--bad)" } : undefined} />)}
-              {row("协议", <select value={type} disabled={!!editing} onChange={(e) => setType(e.target.value)}>
+              {row("协议", <select value={type} disabled={!!editing} onChange={(e) => { setType(e.target.value); setV({ ...v, mtu: undefined }); }}>
                 {!proto && <option value={type}>{type}</option>}
                 {Object.entries(protocols).filter(([, p]) => editing || !p.editOnly).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}
               </select>)}

@@ -274,6 +274,48 @@ func TestVPNSubnets(t *testing.T) {
 	}
 }
 
+func TestRuijieMTURoundTrip(t *testing.T) {
+	_, s, _ := startCore(t, "")
+	v := VPN{Proxy: map[string]any{
+		"name": "RJ", "type": "ruijie", "server": "127.0.0.1", "port": 1,
+		"username": "test", "password": "test", "mtu": 1280,
+	}}
+	if err := s.SetVPN(v, ""); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		list, err := s.VPNs()
+		if err != nil || len(list) != 1 {
+			t.Fatalf("VPN count %d, error %v", len(list), err)
+		}
+		for _, node := range []VPN{list[0], s.settings.Get().VPNs["RJ"]} {
+			got, exists := node.Proxy["mtu"]
+			if exists != (want != "") || (exists && fmt.Sprint(got) != want) {
+				t.Fatalf("got MTU %v, want %q", got, want)
+			}
+		}
+	}
+	check("1280")
+	if err := s.EditProxy("RJ", map[string]any{"mtu": 1400}, ""); err != nil {
+		t.Fatal(err)
+	}
+	check("1400")
+	if err := s.EditProxy("RJ", map[string]any{"mtu": nil}, ""); err != nil {
+		t.Fatal(err)
+	}
+	check("")
+	if err := s.SaveVPN(v, "RJ"); err != nil {
+		t.Fatal(err)
+	}
+	check("1280")
+	delete(v.Proxy, "mtu")
+	if err := s.SaveVPN(v, "RJ"); err != nil {
+		t.Fatal(err)
+	}
+	check("")
+}
+
 // Editing a connected VPN node via EditProxy (the 策略 page's ProxyDialog) must also update its
 // saved draft in settings.json.
 func TestEditProxySyncsVPNDraft(t *testing.T) {

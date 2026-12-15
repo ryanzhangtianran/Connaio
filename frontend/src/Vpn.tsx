@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CoreService, ProfileService, ToolService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import type { EasyConnectTunnel, Status, VPN } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import { errText, nonNull, openURL, plain, validPort } from "./format";
+import { ruijieMTUError, ruijieMTUPlaceholder } from "./ruijie";
 import { useConfirm, useDirty, usePoll } from "./hooks";
 import Dialog from "./Dialog";
 import { AddTile, Switch } from "./Settings";
@@ -118,6 +119,7 @@ function formOf(v: VPN): { form: Form; addrs: KV[]; kept: string[]; bypass: KV[]
   const p = v.proxy ?? {};
   const form: Form = { type: p["connaio-lan"] ? "lan" : String(p.type ?? "easyconnect") };
   for (const [k, x] of Object.entries(p)) if (k !== "name" && k !== "type" && k !== "connaio-lan" && (typeof x === "string" || typeof x === "number" || typeof x === "boolean")) form[k] = String(x);
+  if (form.type === "ruijie" && form.mtu === "0") delete form.mtu;
   if (Array.isArray(p["allowed-ips"])) form["allowed-ips"] = p["allowed-ips"].join(", ");
   return { form, addrs: nonNull(v.rules).map(routeOf).filter((x): x is KV => !!x), kept: nonNull(v.rules).filter((r) => !routeOf(r)), bypass: Object.keys(v.group?.rules ?? {}).map(bypassOf) };
 }
@@ -201,7 +203,11 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
   const secret = (k: string, placeholder: string) => <PasswordInput className="grow" placeholder={placeholder} value={form[k] ?? ""} onChange={set(k)} />;
 
   const isSSLVPN = form.type === "easyconnect" || form.type === "ruijie";
+  const mtuError = form.type === "ruijie" ? ruijieMTUError(form.mtu) : "";
+  // Reconnect only uses the saved node. Apply pending MTU edits through SaveVPN.
+  const applyMTU = saved && form.type === "ruijie" && (form.mtu ?? "").trim() !== (init?.form.mtu ?? "");
   const ready = (() => {
+    if (mtuError) return false;
     switch (form.type) {
       case "easyconnect":
       case "ruijie": return form.server?.trim() && form.username?.trim() && form.password;
@@ -227,7 +233,7 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
         str("server"); num("port", 443); str("username"); str("password"); str("totp-secret");
         break;
       case "ruijie":
-        str("server"); num("port", 443); str("username"); str("password"); str("realm");
+        str("server"); num("port", 443); str("username"); str("password"); str("realm"); num("mtu");
         break;
       case "wireguard":
         str("server"); num("port"); str("private-key"); str("public-key"); str("pre-shared-key"); str("ip"); str("ipv6"); num("mtu");
@@ -347,8 +353,8 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
       <span className="grow" />
       {saved && !fromProfile && <button className="btn" disabled={busy} onClick={disconnect}>断开</button>}
       <button className="btn" disabled={busy} onClick={onDone}>取消</button>
-      {!needsLogin && <button className="btn" disabled={busy || !ready || !nameOK} onClick={save}>保存</button>}
-      <button className="btn primary" disabled={busy || !ready || !nameOK || !status.running} onClick={tunnel?.kicked || tunnel?.kicks ? () => setAskKick(true) : login}>{saved ? "重连" : needsLogin ? "登录" : "连接"}</button>
+      {!needsLogin && <button className={applyMTU ? "btn primary" : "btn"} disabled={busy || !ready || !nameOK} onClick={save}>{applyMTU ? "保存并应用" : "保存"}</button>}
+      {!applyMTU && <button className="btn primary" disabled={busy || !ready || !nameOK || !status.running} onClick={tunnel?.kicked || tunnel?.kicks ? () => setAskKick(true) : login}>{saved ? "重连" : needsLogin ? "登录" : "连接"}</button>}
     </>}>
       {facts}
       <div className="form">
@@ -371,7 +377,11 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
       </>}
       {form.type === "ruijie" && <>
         <div className="form pair">{text("username", "用户名")}{secret("password", "密码")}</div>
-        <div className="form">{text("realm", "认证域，可选，默认 user")}</div>
+        <div className="form pair">
+          {text("realm", "认证域，可选，默认 user")}
+          <label className="inline grow">MTU {text("mtu", ruijieMTUPlaceholder, { inputMode: "numeric", disabled: needsLogin, "aria-invalid": !!mtuError })}</label>
+        </div>
+        {mtuError && <div className="small error" role="alert">{mtuError}</div>}
       </>}
       {form.type === "wireguard" && <>
         <div className="form pair">{secret("private-key", "本机私钥")}{text("public-key", "对端公钥")}</div>
@@ -401,9 +411,9 @@ function VpnEditor({ status, initial, live, tunnel, onDone, onConnected }: { sta
       </>}
       </>}
       {probe.length > 0 && <div className={`small vpn-probe ${/失败|错误|refused|rejected/i.test(probe[0]) ? "error" : "muted"}`}>{probe.join("；")}</div>}
-      {askKick && <div className="form delay-warn small" style={{ alignItems: "center" }}>
+      {askKick && !applyMTU && <div className="form delay-warn small" style={{ alignItems: "center" }}>
         网关曾主动断开连接。若网关限制同时在线，重新登录可能影响其他会话。
-        <button className="btn small-btn" disabled={busy} onClick={login}>仍然连接</button>
+        <button className="btn small-btn" disabled={busy || !ready || !nameOK} onClick={login}>仍然连接</button>
         <button className="btn small-btn" onClick={() => setAskKick(false)}>取消</button>
       </div>}
       {error && <div className="error small" style={{ marginTop: 8 }}>{error}</div>}
