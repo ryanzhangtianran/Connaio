@@ -58,12 +58,13 @@ func blockStyle(n *yaml.Node) {
 
 // UserItems lists the GUI-editable parts of the override.
 type UserItems struct {
-	Proxies  []map[string]any  `json:"proxies"`  // append-proxies + legacy prepend-proxies
-	Groups   []map[string]any  `json:"groups"`   // append-proxy-groups + legacy prepend-proxy-groups
-	Rules    []string          `json:"rules"`    // prepend-rules
-	RuleVPNs map[string]string `json:"ruleVPNs"` // visible rule line -> saved VPN name, filled by ProfileService
-	Tunnels  []map[string]any  `json:"tunnels"`  // reverse-tunnels
-	Members  map[string][]any  `json:"members"`  // group-members: group -> user proxies prepended into it
+	Proxies   []map[string]any  `json:"proxies"`   // append-proxies + legacy prepend-proxies
+	Groups    []map[string]any  `json:"groups"`    // append-proxy-groups + legacy prepend-proxy-groups
+	Rules     []string          `json:"rules"`     // prepend-rules
+	RuleVPNs  map[string]string `json:"ruleVPNs"`  // visible rule line -> saved VPN name, filled by ProfileService
+	RuleSizes []int             `json:"ruleSizes"` // original lines per runtime row, excluding the capture filter
+	Tunnels   []map[string]any  `json:"tunnels"`   // reverse-tunnels
+	Members   map[string][]any  `json:"members"`   // group-members: group -> user proxies prepended into it
 }
 
 func (s *Store) UserItems() (UserItems, error) {
@@ -334,6 +335,26 @@ func (s *Store) SetTunnelDisabled(name string, disabled bool) error {
 func (s *Store) RemoveTunnel(name string) error {
 	return s.editOverride(func(root *yaml.Node) error {
 		removeNamed(root, "reverse-tunnels", name)
+		return nil
+	})
+}
+
+// SwapRuleRows exchanges consecutive visible blocks while leaving hidden
+// override entries at their original positions.
+func (s *Store) SwapRuleRows(left, right []int) error {
+	return s.editOverride(func(root *yaml.Node) error {
+		seq := listOf(root, "prepend-rules")
+		indices := slices.Concat(left, right)
+		nodes := make([]*yaml.Node, len(indices))
+		for i, index := range indices {
+			if seq == nil || index < 0 || index >= len(seq.Content) {
+				return errors.New("只能调整自己添加的规则的顺序")
+			}
+			nodes[i] = seq.Content[index]
+		}
+		for i, index := range indices {
+			seq.Content[index] = nodes[(i+len(left))%len(nodes)]
+		}
 		return nil
 	})
 }

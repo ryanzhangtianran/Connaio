@@ -217,7 +217,7 @@ func (s *ProfileService) SetVPN(v VPN, replace string) error {
 			}
 		}
 		return nil
-	}); err != nil {
+	}, v); err != nil {
 		return err
 	}
 	s.saveDraft(v, replace)

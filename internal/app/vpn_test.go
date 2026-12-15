@@ -33,8 +33,39 @@ func TestVPNRoundTrip(t *testing.T) {
 	if len(items.Rules) != 4 || items.Rules[3] != "DOMAIN,mine.com,DIRECT" {
 		t.Errorf("rules %v", items.Rules)
 	}
-	if rules, _ := cs.Rules(); len(rules) < 4 {
-		t.Errorf("core has %d rules", len(rules))
+	if !slices.Equal(items.RuleSizes, []int{3, 1}) {
+		t.Fatalf("original rule counts %v", items.RuleSizes)
+	}
+	if rules, err := cs.Rules(); err != nil || len(rules) != 3 || rules[0].Payload != "local_vpn" || rules[0].Proxy != "VPN 路由" || rules[1].Payload != "local_direct_domain" {
+		t.Fatalf("first VPN apply: %+v, %v", rules, err)
+	}
+	res, err := cs.Resources()
+	if err != nil || !slices.ContainsFunc(res, func(r Resource) bool {
+		return r.Name == "local_vpn" && r.Vehicle == "File" && r.Count == 3
+	}) {
+		t.Fatalf("VPN file: %+v, %v", res, err)
+	}
+
+	if err := s.MoveRule(3, -1); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := s.UserItems(); err != nil || !slices.Equal(items.RuleSizes, []int{1, 3}) || items.Rules[0] != "DOMAIN,mine.com,DIRECT" {
+		t.Fatal(items.Rules, err)
+	}
+	if err := s.MoveRule(1, -1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EditRule(1, "IP-CIDR,192.0.2.16/32,VPN 路由,no-resolve"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteRule(2); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := s.UserItems(); err != nil || !slices.Equal(items.RuleSizes, []int{2, 1}) || len(items.RuleVPNs) != 2 {
+		t.Fatal(items.RuleSizes, err)
+	}
+	if rules, err := cs.Rules(); err != nil || len(rules) != 3 || rules[0].Payload != "local_vpn" || rules[1].Payload != "local_direct_domain" {
+		t.Fatal(rules, err)
 	}
 
 	v.Group = nil

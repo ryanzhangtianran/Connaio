@@ -81,9 +81,13 @@ func (s *ProfileService) Offered() *Offer {
 	return o
 }
 
-func (s *ProfileService) build() ([]byte, profile.LocalRules, error) {
+func (s *ProfileService) build(pending ...VPN) ([]byte, profile.LocalRules, error) {
 	enhanced := s.settings.Get().Enhanced && (headless || s.core.Daemon()) // as EnhancedService.Enabled: headless, the core is its own child, root as Connaio is
-	return s.store.BuildRuntime(enhanced)
+	items, err := s.store.UserItems()
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.store.BuildRuntime(enhanced, s.vpnRuleSources(items, pending...))
 }
 
 // WriteConfig builds config.yaml before the core starts; nothing is running yet to reload.
@@ -107,8 +111,8 @@ func (s *ProfileService) apply() error {
 	return s.applyLocked()
 }
 
-func (s *ProfileService) applyLocked() error {
-	b, files, err := s.build()
+func (s *ProfileService) applyLocked(pending ...VPN) error {
+	b, files, err := s.build(pending...)
 	if err != nil {
 		return err
 	}
@@ -440,9 +444,13 @@ func (s *ProfileService) MergeOverride(text string) error {
 // edit runs a change to the override and applies it; if the core rejects the result the override
 // is restored, so a bad form entry never breaks the running config. The whole sequence holds the
 // lock: two edits at once would otherwise roll each other's work back.
-func (s *ProfileService) edit(change func() error) error {
+func (s *ProfileService) edit(change func() error, pending ...VPN) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.editLocked(change, pending...)
+}
+
+func (s *ProfileService) editLocked(change func() error, pending ...VPN) error {
 	old, err := s.store.Override()
 	if err != nil {
 		return err
@@ -450,7 +458,7 @@ func (s *ProfileService) edit(change func() error) error {
 	if err := change(); err != nil {
 		return err
 	}
-	if err := s.applyLocked(); err != nil {
+	if err := s.applyLocked(pending...); err != nil {
 		return errors.Join(err, s.store.SetOverride(old))
 	}
 	return nil
@@ -467,10 +475,25 @@ func (s *ProfileService) UserItems() (profile.UserItems, error) {
 	if err != nil || s.settings == nil {
 		return items, err
 	}
-	// A policy alone is not evidence of origin: any rule can target a VPN.
-	// Only label exact matches in the active VPN's saved routes.
-	items.RuleVPNs = make(map[string]string)
+	items.RuleVPNs = s.vpnRuleSources(items)
+	items.RuleSizes = profile.RuleSizes(items.Rules, items.RuleVPNs)
+	return items, nil
+}
+
+// Match saved routes exactly. SetVPN applies the new rules before it commits
+// the draft, so the first reload must include its pending version too.
+func (s *ProfileService) vpnRuleSources(items profile.UserItems, pending ...VPN) map[string]string {
+	if s.settings == nil {
+		return nil
+	}
+	sources := make(map[string]string)
 	drafts := s.settings.Get().VPNs
+	for _, v := range pending {
+		if drafts == nil {
+			drafts = make(map[string]VPN)
+		}
+		drafts[v.name()] = v
+	}
 	visible := make(map[string]bool, len(items.Rules))
 	for _, line := range items.Rules {
 		visible[line] = true
@@ -484,11 +507,11 @@ func (s *ProfileService) UserItems() (profile.UserItems, error) {
 		for _, line := range v.Rules {
 			target := profile.RuleTarget(line)
 			if (target == name || target == groupOf(name)) && visible[line] {
-				items.RuleVPNs[line] = name
+				sources[line] = name
 			}
 		}
 	}
-	return items, nil
+	return sources
 }
 
 // ownRules are the GUI-added rules the config kept, first after the capture filter, and at[i] the
@@ -662,58 +685,99 @@ func (s *ProfileService) RemoveTunnel(name string) error {
 
 // EditRule rewrites the GUI-added rule at index (excluding the core's capture filter), where it stands.
 func (s *ProfileService) EditRule(index int, rule string) error {
-	return s.edit(func() error {
-		_, at, err := s.ownRules()
-		if err != nil {
-			return err
-		}
-		if index < 0 || index >= len(at) {
-			return errors.New("只能编辑自己添加的规则")
-		}
-		return s.store.ReplaceRule(at[index], rule)
-	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	own, at, err := s.ownRules()
+	if err != nil {
+		return err
+	}
+	if index < 0 || index >= len(at) {
+		return errors.New("只能编辑自己添加的规则")
+	}
+	change := func() error { return s.store.ReplaceRule(at[index], rule) }
+	return s.editRouteLocked(change, own[index], rule)
 }
 
-// MoveRule moves the GUI-added rule at index (excluding the core's capture filter) one place up (delta -1) or
-// down (+1), past the next one shown.
+// A route edited in the rules page keeps its source while it still targets
+// the same VPN. Commit the updated draft only after a successful reload.
+func (s *ProfileService) editRouteLocked(change func() error, old, next string) error {
+	items, err := s.store.UserItems()
+	if err != nil {
+		return err
+	}
+	if s.settings != nil {
+		if name := s.vpnRuleSources(items)[old]; name != "" {
+			v := s.settings.Get().VPNs[name]
+			v.Rules = slices.Clone(v.Rules)
+			if target := profile.RuleTarget(next); target == name || target == groupOf(name) {
+				for i, line := range v.Rules {
+					if line == old {
+						v.Rules[i] = next
+					}
+				}
+			} else {
+				v.Rules = slices.DeleteFunc(v.Rules, func(line string) bool { return line == old })
+			}
+			if err := s.editLocked(change, v); err != nil {
+				return err
+			}
+			s.saveDraft(v, "")
+			return nil
+		}
+	}
+	return s.editLocked(change)
+}
+
+// MoveRule swaps two visible rows, keeping grouped VPN routes together.
 func (s *ProfileService) MoveRule(index, delta int) error {
 	return s.edit(func() error {
-		_, at, err := s.ownRules()
+		own, at, err := s.ownRules()
 		if err != nil {
 			return err
 		}
-		if j := index + delta; min(index, j) < 0 || max(index, j) >= len(at) {
-			return errors.New("只能调整自己添加的规则的顺序")
+		items, err := s.store.UserItems()
+		if err != nil {
+			return err
 		}
-		return s.store.MoveRule(at[index], at[index+delta]-at[index])
+		sizes := profile.RuleSizes(own, s.vpnRuleSources(items))
+		start := 0
+		for i, size := range sizes {
+			middle := start + size
+			if i+1 < len(sizes) && ((delta == 1 && index == start) || (delta == -1 && index == middle)) {
+				return s.store.SwapRuleRows(at[start:middle], at[middle:middle+sizes[i+1]])
+			}
+			start = middle
+		}
+		return errors.New("只能调整自己添加的规则的顺序")
 	})
 }
 
 // DeleteRule removes the rule at index (excluding the core's capture filter): a GUI-added one from the override,
 // one of the profile's by hiding it, so the profile's other rules keep following the subscription.
 func (s *ProfileService) DeleteRule(index int) error {
-	return s.edit(func() error {
-		own, _, err := s.ownRules()
-		if err != nil {
-			return err
-		}
-		v, err := s.store.Value(false, []string{"rules"})
-		if err != nil {
-			return err
-		}
-		list, _ := v.([]any)
-		if index < 0 || index >= len(list) {
-			return fmt.Errorf("没有第 %d 条规则", index)
-		}
-		rule, _ := list[index].(string)
-		if index < len(own) {
-			return s.store.RemoveRule(rule)
-		}
-		if strings.HasPrefix(strings.ToUpper(rule), "MATCH,") {
-			return errors.New("MATCH 是兜底规则，不能删除")
-		}
-		return s.store.HideRule(rule)
-	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	own, _, err := s.ownRules()
+	if err != nil {
+		return err
+	}
+	if index >= 0 && index < len(own) {
+		rule := own[index]
+		return s.editRouteLocked(func() error { return s.store.RemoveRule(rule) }, rule, "")
+	}
+	v, err := s.store.Value(false, []string{"rules"})
+	if err != nil {
+		return err
+	}
+	list, _ := v.([]any)
+	if index < 0 || index >= len(list) {
+		return fmt.Errorf("没有第 %d 条规则", index)
+	}
+	rule, _ := list[index].(string)
+	if strings.HasPrefix(strings.ToUpper(rule), "MATCH,") {
+		return errors.New("MATCH 是兜底规则，不能删除")
+	}
+	return s.editLocked(func() error { return s.store.HideRule(rule) })
 }
 
 // Set writes a dotted setting such as "dns.enhanced-mode" into the override and applies it.

@@ -29,11 +29,22 @@ test("capture is read-only and does not shift local rule edits, even after filte
   const own = ["IP-CIDR,192.0.2.1/32,DIRECT,no-resolve", "DOMAIN,sample.org,DIRECT"];
   const rules = ["CaptureFilter", "RuleSet", "RuleSet", "RuleSet"].map((type, index) => ({ type, index }));
   const rows = configuredRules(rules, own, { [own[0]]: "Campus" });
-  assert.deepEqual(rows.map(r => r.origin), ["部分增强", "VPN · Campus", "本地覆写", "配置文件"]);
+  assert.deepEqual(rows.map(r => r.origin), ["部分增强", "VPN", "本地覆写", "配置文件"]);
   assert.deepEqual(rows.map(r => r.source), [undefined, ...own, undefined]);
   assert.equal(rows[0].index, -1);
   const filtered = rows.filter(r => r.source?.includes("sample.org"));
   assert.equal(filtered[0].index, 1);
   assert.equal(filtered[0].rule.index, 2);
   assert.equal(configuredRules([{ type: "RuleSet", index: 0 }], own)[0].source, own[0]);
+});
+
+test("a VPN group has one source and keeps search and edit indices aligned", () => {
+  const own = ["IP-CIDR,192.0.2.1/32,Campus,no-resolve", "DOMAIN,portal.example,Campus", "DOMAIN,other.example,DIRECT"];
+  const rules = ["CaptureFilter", "RuleSet", "RuleSet", "Match"].map((type, index) => ({ type, index }));
+  const rows = configuredRules(rules, own, { [own[0]]: "Campus", [own[1]]: "Campus" }, [2, 1]);
+  assert.deepEqual(rows.map(r => r.origin), ["部分增强", "VPN", "本地覆写", "配置文件"]);
+  assert.deepEqual(rows.map(r => r.index), [-1, 0, 2, 3]);
+  assert.equal(rows.find(r => r.source?.includes("portal.example"))?.rule.index, 1);
+  assert.equal(rows[2].source, own[2]);
+  assert.equal(rows[3].source, undefined);
 });

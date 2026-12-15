@@ -45,15 +45,20 @@ export function manualRule(text: string) {
   return line;
 }
 
-// The capture filter occupies a core index, but has no entry in the editable
-// config. Keep the original index for the core's enable/disable API.
-export function configuredRules<T extends { index: number; type: string }>(rules: T[], own: string[], vpns: Partial<Record<string, string>> = {}) {
+// Rule actions use original config indices. The core has an extra capture
+// filter and can combine several VPN routes into one row with one hit count.
+export function configuredRules<T extends { index: number; type: string }>(
+  rules: T[], own: string[], vpns: Partial<Record<string, string>> = {}, sizes: number[] = [],
+) {
   const offset = rules[0]?.type === "CaptureFilter" ? 1 : 0;
+  let extra = 0;
   return rules.map((rule) => {
-    const index = rule.index - offset;
-    const source = index >= 0 && index < own.length ? own[index] : undefined;
-    const vpn = source && vpns[source];
-    const origin = index < 0 ? "部分增强" : vpn ? "VPN · " + vpn : source ? "本地覆写" : "配置文件";
-    return { rule, index, source, origin };
+    const row = rule.index - offset;
+    const index = row + extra;
+    const size = sizes[row] ?? 1;
+    extra += size - 1;
+    const source = index >= 0 && index < own.length ? own.slice(index, index + size).join("\n") : undefined;
+    const origin = index < 0 ? "部分增强" : source && vpns[own[index]] ? "VPN" : source ? "本地覆写" : "配置文件";
+    return { rule, index, size, source, origin };
   });
 }

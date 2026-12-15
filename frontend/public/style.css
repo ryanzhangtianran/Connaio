@@ -618,6 +618,7 @@ tr.muted td.rule-actions { text-decoration: none; }
 .rules-card .actions { flex: 1; min-width: 0; justify-content: flex-end; }
 .rules-search { flex: 0 1 240px; min-width: 120px; width: 100%; }
 .rules-card .table-wrap { flex: 1; min-height: 0; }
+.rules-page .table td.rule-actions::after { content: none; }
 .rules-card .table th { position: sticky; top: 0; z-index: 1; background: var(--card-solid); }
 .rules-card .table :is(th, td):first-child { padding-left: 0; } /* the numbers under 共 N 条, the actions ending under 增加规则 */
 .rules-card .table :is(th, td):last-child { padding-right: 0; }

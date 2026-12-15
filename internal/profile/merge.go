@@ -46,14 +46,14 @@ func (s *Store) BuildFor(id string, enhanced bool) ([]byte, error) {
 
 // BuildRuntime materializes local providers only for the config being installed.
 // BuildFor remains side-effect free for checking inactive profiles.
-func (s *Store) BuildRuntime(enhanced bool) ([]byte, LocalRules, error) {
-	files := LocalRules{}
-	b, err := s.buildFor("", enhanced, files)
-	return b, files, err
+func (s *Store) BuildRuntime(enhanced bool, vpns map[string]string) ([]byte, LocalRules, error) {
+	local := &localBuild{files: LocalRules{}, vpns: vpns}
+	b, err := s.buildFor("", enhanced, local)
+	return b, local.files, err
 }
 
-func (s *Store) buildFor(id string, enhanced bool, files LocalRules) ([]byte, error) {
-	cfg, err := s.mergedFor(id, enhanced, files)
+func (s *Store) buildFor(id string, enhanced bool, local *localBuild) ([]byte, error) {
+	cfg, err := s.mergedFor(id, enhanced, local)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +319,7 @@ func (s *Store) merged(enhanced bool) (map[string]any, error) {
 	return s.mergedFor("", enhanced, nil)
 }
 
-func (s *Store) mergedFor(id string, enhanced bool, files LocalRules) (map[string]any, error) {
+func (s *Store) mergedFor(id string, enhanced bool, local *localBuild) (map[string]any, error) {
 	profile, err := s.loadProfileMap(id)
 	if err != nil {
 		return nil, err
@@ -336,8 +336,8 @@ func (s *Store) mergedFor(id string, enhanced bool, files LocalRules) (map[strin
 	pre, _ := override["prepend-rules"].([]any)
 	cfg := Merge(profile, override)
 	Capture(cfg, enhanced)
-	if files != nil {
-		if err := s.writeLocalRules(cfg, pre, files); err != nil {
+	if local != nil {
+		if err := s.writeLocalRules(cfg, pre, local); err != nil {
 			return nil, err
 		}
 	}

@@ -30,7 +30,7 @@ rules:
 	if err := s.SetOverride(source); err != nil {
 		t.Fatal(err)
 	}
-	b, files, err := s.BuildRuntime(true)
+	b, files, err := s.BuildRuntime(true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ rules:
 	if err := s.SetOverride(strings.Replace(source, "192.0.2.9", "192.0.2.10", 1)); err != nil {
 		t.Fatal(err)
 	}
-	next, _, err := s.BuildRuntime(false)
+	next, _, err := s.BuildRuntime(false, nil)
 	if err != nil || bytes.Contains(next, []byte("local_capture")) {
 		t.Fatalf("%s %v", next, err)
 	}
@@ -120,6 +120,73 @@ func TestLocalCondition(t *testing.T) {
 		cond, target, ok := localCondition(rule)
 		if !ok || target != "DIRECT" || cond != strings.Replace(rule, ",DIRECT", "", 1) {
 			t.Error(rule, cond, target)
+		}
+	}
+}
+
+func TestVPNRuleFile(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const a = "IP-CIDR,192.0.2.8/32,Campus,no-resolve"
+	const b = "DOMAIN-SUFFIX,example.org,Campus"
+	const c = "IP-CIDR,198.51.100.0/24,Lab,no-resolve"
+	const manual = "DOMAIN,private.example,Campus"
+	origins := map[string]string{a: "Campus", b: "Campus", c: "Lab"}
+	for _, tc := range []struct {
+		own, want []string
+		spans     []int
+	}{
+		{[]string{a, b, manual}, []string{"RULE-SET,local_vpn,Campus", "RULE-SET,local_campus_domain,Campus"}, []int{2, 1}},
+		{[]string{a, manual, b, c}, []string{"RULE-SET,local_vpn,Campus", "RULE-SET,local_campus_domain,Campus", "RULE-SET,local_vpn_2,Campus", "RULE-SET,local_vpn_3,Lab"}, []int{1, 1, 1, 1}},
+	} {
+		yaml := "append-proxies:\n  - {name: Campus, type: ruijie}\n  - {name: Lab, type: ruijie}\nprepend-rules:\n  - " + strings.Join(tc.own, "\n  - ") + "\nrules: [\"MATCH,DIRECT\"]\n"
+		if err := s.SetOverride(yaml); err != nil {
+			t.Fatal(err)
+		}
+		config, files, err := s.BuildRuntime(false, origins)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.PruneLocalRules(config)
+		cfg, err := parseMap(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := RuleSizes(tc.own, origins); !slices.Equal(got, tc.spans) {
+			t.Fatal(got)
+		}
+		rules := cfg["rules"].([]any)
+		if len(rules) != len(tc.want)+1 || rules[len(tc.want)] != "MATCH,DIRECT" {
+			t.Fatal(rules)
+		}
+		for i, want := range tc.want {
+			if rules[i] != want {
+				t.Fatal(rules)
+			}
+		}
+		paths, err := filepath.Glob(filepath.Join(dir, localDir, "set-*", "local_vpn*.txt"))
+		if err != nil || len(paths) != 1 || filepath.Base(paths[0]) != "local_vpn.txt" {
+			t.Fatal(paths, err)
+		}
+		data, err := os.ReadFile(paths[0])
+		if err != nil || !bytes.Contains(data, []byte("IP-CIDR,192.0.2.8/32,no-resolve\n")) || !bytes.Contains(data, []byte("DOMAIN-SUFFIX,example.org\n")) || bytes.Contains(data, []byte("private.example")) {
+			t.Fatalf("%q %v", data, err)
+		}
+		if len(tc.own) == 4 {
+			providers := cfg["rule-providers"].(map[string]any)
+			for set, cond := range map[string]string{"local_vpn": "IP-CIDR,192.0.2.8/32,no-resolve", "local_vpn_2": "DOMAIN-SUFFIX,example.org", "local_vpn_3": "IP-CIDR,198.51.100.0/24,no-resolve"} {
+				p := providers[set].(map[string]any)
+				if p["type"] != "inline" || !slices.Equal(p["payload"].([]any), []any{cond}) {
+					t.Fatal(p)
+				}
+			}
+		}
+		payload, err := files.DaemonPayload(config)
+		if err != nil || bytes.Contains(payload, []byte("type: file")) {
+			t.Fatalf("%s, %v", payload, err)
 		}
 	}
 }
