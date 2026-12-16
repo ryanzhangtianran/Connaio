@@ -19,15 +19,20 @@ import (
 // runningApps lists the processes that have a window, as the user-facing apps. Exec is the image
 // name with its extension, which is how the core's PROCESS-ANCESTOR sees Windows processes.
 func runningApps() []ProcessChoice {
-	out, _ := powershell("Get-Process | Where-Object MainWindowTitle | Select-Object -ExpandProperty ProcessName -Unique")
+	out, _ := powershell("Get-Process | Where-Object MainWindowTitle | ForEach-Object { \"$($_.ProcessName)`t$($_.Path)\" }")
 	return parseApps(out)
 }
 
+// parseApps reads "name<tab>path" lines, one app per name; the path, which gives the icon, is
+// empty for a process this user may not look into.
 func parseApps(out string) []ProcessChoice {
 	var apps []ProcessChoice
+	seen := map[string]bool{}
 	for _, line := range strings.Split(out, "\n") {
-		if name := strings.TrimSpace(line); name != "" {
-			apps = append(apps, ProcessChoice{Name: name, Exec: name + ".exe", Source: "app"})
+		name, path, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		if name != "" && !seen[strings.ToLower(name)] {
+			seen[strings.ToLower(name)] = true
+			apps = append(apps, ProcessChoice{Name: name, Exec: name + ".exe", Source: "app", Icon: path})
 		}
 	}
 	slices.SortFunc(apps, func(a, b ProcessChoice) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })

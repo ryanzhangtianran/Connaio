@@ -148,9 +148,10 @@ func runningApps() []ProcessChoice {
 		if err != nil {
 			continue
 		}
-		if a, ok := appOf(strings.TrimSuffix(target, " (deleted)")); ok && !seen[a.exec] {
+		target = strings.TrimSuffix(target, " (deleted)")
+		if a, ok := appOf(target); ok && !seen[a.exec] {
 			seen[a.exec] = true
-			apps = append(apps, ProcessChoice{Name: a.name, Exec: a.exec, Source: "app"})
+			apps = append(apps, ProcessChoice{Name: a.name, Exec: a.exec, Source: "app", Icon: target}) // AppIcon finds the application by its executable
 		}
 	}
 	slices.SortFunc(apps, func(a, b ProcessChoice) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
@@ -176,7 +177,7 @@ func (s *SettingsService) PickApp() (ProcessChoice, error) {
 	if a.exec == "" {
 		return ProcessChoice{}, os.ErrInvalid
 	}
-	return ProcessChoice{Name: a.name, Exec: a.exec, Source: "app"}, nil
+	return ProcessChoice{Name: a.name, Exec: a.exec, Source: "app", Icon: a.exec}, nil
 }
 
 var appIcons sync.Map // executable path -> data URL ("" when none)

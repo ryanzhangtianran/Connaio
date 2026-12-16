@@ -18,4 +18,8 @@ func TestWindowsParsers(t *testing.T) {
 	if len(apps) != 2 || apps[0].Exec != "chrome.exe" || apps[1].Name != "Code" {
 		t.Errorf("apps %v", apps)
 	}
+	apps = parseApps("chrome\tC:\\Program Files\\Google\\chrome.exe\r\nchrome\tC:\\other\\chrome.exe\r\nSystemSettings\t\r\n")
+	if len(apps) != 2 || apps[0].Icon != `C:\Program Files\Google\chrome.exe` || apps[1].Exec != "SystemSettings.exe" || apps[1].Icon != "" {
+		t.Errorf("apps with paths %v", apps)
+	}
 }
