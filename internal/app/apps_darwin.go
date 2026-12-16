@@ -26,7 +26,10 @@ func runningApps() []ProcessChoice {
 func parseApps(paths []string) []ProcessChoice {
 	var apps []ProcessChoice
 	seen := map[string]bool{}
-	for _, path := range paths {
+	// in path order, not the process table's (a map's, new every time): of two bundles whose
+	// executables differ only by case, /Applications' Claude always wins over Claude Code's
+	// claude.app under the home directory, where the list's name used to flip between them
+	for _, path := range slices.Sorted(slices.Values(paths)) {
 		app, ok := appOfPath(path)
 		if !ok || seen[strings.ToLower(app.Exec)] {
 			continue

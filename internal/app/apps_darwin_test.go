@@ -95,3 +95,14 @@ func TestAppIcon(t *testing.T) {
 		}
 	}
 }
+
+func TestParseAppsSameNameIsStable(t *testing.T) {
+	code := "/Users/me/Library/Application Support/Claude/claude-code/claude.app/Contents/MacOS/claude"
+	desktop := "/Applications/Claude.app/Contents/MacOS/Claude"
+	for _, paths := range [][]string{{code, desktop}, {desktop, code}} {
+		apps := parseApps(paths)
+		if len(apps) != 1 || apps[0].Name != "Claude" || apps[0].Exec != "Claude" {
+			t.Fatalf("parseApps(%v) = %+v, want the one Claude from /Applications", paths, apps)
+		}
+	}
+}
