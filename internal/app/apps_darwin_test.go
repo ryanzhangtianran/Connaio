@@ -105,4 +105,16 @@ func TestParseAppsSameNameIsStable(t *testing.T) {
 			t.Fatalf("parseApps(%v) = %+v, want the one Claude from /Applications", paths, apps)
 		}
 	}
+	// by where it is installed, not by the alphabet: the system's and ~/Applications' beat /Library's
+	for _, c := range []struct{ win, lose string }{
+		{"/System/Applications/Notes.app/Contents/MacOS/Notes", "/Library/Vendor/notes.app/Contents/MacOS/notes"},
+		{"/Users/me/Applications/Tool.app/Contents/MacOS/Tool", "/Library/Vendor/tool.app/Contents/MacOS/tool"},
+		{"/Applications/Tool.app/Contents/MacOS/Tool", "/Users/me/Applications/tool.app/Contents/MacOS/tool"},
+	} {
+		for _, paths := range [][]string{{c.win, c.lose}, {c.lose, c.win}} {
+			if apps := parseApps(paths); len(apps) != 1 || apps[0].Exec != filepath.Base(c.win) {
+				t.Fatalf("parseApps(%v) = %+v, want %s", paths, apps, c.win)
+			}
+		}
+	}
 }

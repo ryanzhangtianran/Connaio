@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -26,10 +27,14 @@ func runningApps() []ProcessChoice {
 func parseApps(paths []string) []ProcessChoice {
 	var apps []ProcessChoice
 	seen := map[string]bool{}
-	// in path order, not the process table's (a map's, new every time): of two bundles whose
-	// executables differ only by case, /Applications' Claude always wins over Claude Code's
-	// claude.app under the home directory, where the list's name used to flip between them
-	for _, path := range slices.Sorted(slices.Values(paths)) {
+	// installed apps first, not the process table's order (a map's, new every time): of two
+	// bundles whose executables differ only by case, /Applications' Claude always wins over Claude
+	// Code's claude.app under Application Support, where the list's name used to flip between them
+	paths = slices.Clone(paths)
+	slices.SortFunc(paths, func(a, b string) int {
+		return cmp.Or(cmp.Compare(installRank(a), installRank(b)), strings.Compare(a, b))
+	})
+	for _, path := range paths {
 		app, ok := appOfPath(path)
 		if !ok || seen[strings.ToLower(app.Exec)] {
 			continue
@@ -39,6 +44,19 @@ func parseApps(paths []string) []ProcessChoice {
 	}
 	slices.SortFunc(apps, func(a, b ProcessChoice) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	return apps
+}
+
+// installRank orders where an app is installed, the likelier to be the one the user means first:
+// /Applications and the system's, then a user's own ~/Applications, then anywhere else (an app's
+// private copy in Application Support, a build directory).
+func installRank(path string) int {
+	switch {
+	case strings.HasPrefix(path, "/Applications/"), strings.HasPrefix(path, "/System/Applications/"):
+		return 0
+	case strings.HasPrefix(path, "/Users/") && strings.Contains(path, "/Applications/"):
+		return 1
+	}
+	return 2
 }
 
 // appOfPath is the app a top-level bundle's main executable belongs to; not for helpers (apps
