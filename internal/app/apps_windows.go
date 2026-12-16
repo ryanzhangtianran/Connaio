@@ -39,6 +39,9 @@ func parseApps(out string) []ProcessChoice {
 	return apps
 }
 
+// appOfExec finds none: Windows has no one place that names a program's executable.
+func appOfExec(string) (ProcessChoice, bool) { return ProcessChoice{}, false }
+
 // PickApp lets the user choose a program and returns its image name.
 func (s *SettingsService) PickApp() (ProcessChoice, error) {
 	path, err := application.Get().Dialog.OpenFile().

@@ -118,3 +118,16 @@ func TestParseAppsSameNameIsStable(t *testing.T) {
 		}
 	}
 }
+
+func TestAppOfExec(t *testing.T) {
+	// Safari ships with macOS under one of the applications folders
+	a, ok := appOfExec("safari")
+	if !ok || a.Name != "Safari" || !strings.HasSuffix(a.Icon, "/Safari.app") {
+		t.Fatalf("appOfExec(safari) = %+v, %v", a, ok)
+	}
+	for _, exec := range []string{"", "no-such-app-here", "../x", "*"} {
+		if a, ok := appOfExec(exec); ok {
+			t.Fatalf("appOfExec(%q) = %+v, want none", exec, a)
+		}
+	}
+}

@@ -171,6 +171,19 @@ func (s *SettingsService) ProcessChoices() []ProcessChoice {
 	return slices.DeleteFunc(choices, func(c ProcessChoice) bool { return leftOut(c.Exec, self) })
 }
 
+// FindApps is the installed application behind each executable name that has one, for the names
+// the enhanced page lists that are not running now (picked, or named by a rule): its name and icon.
+func (s *SettingsService) FindApps(execs []string) []ProcessChoice {
+	var apps []ProcessChoice
+	for _, exec := range execs {
+		if a, ok := appOfExec(exec); ok {
+			a.Exec, a.Source = exec, "" // as it is picked, and not running
+			apps = append(apps, a)
+		}
+	}
+	return apps
+}
+
 // unneeded are apps partial enhancement doesn't offer: browsers follow the system proxy, and these
 // Chinese apps go direct anyway (not Arc: arc is also Phabricator's command line). Executable names, as macOS, Windows (less .exe) and Linux name them.
 var unneeded = []string{

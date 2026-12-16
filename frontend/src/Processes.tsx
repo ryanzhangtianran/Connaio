@@ -27,6 +27,7 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
   const [own, setOwn] = useState<string[]>([]);
   const [conns, setConns] = useState<Conn[]>([]);
   const [editing, setEditing] = useState<AppRow | null>(null);
+  const [found, setFound] = useState<ProcessChoice[]>([]);
 
   const [partial, setPartial] = useState(false); // partial enhancement chosen, running or waiting under enhanced mode
   const refresh = () => EnhancedService.Partial().then(setPartial);
@@ -79,9 +80,14 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
   const named = [...picked, ...[...exits.values()].map((r) => r.app)]
     .filter((p, i, all) => !known.get(p.toLowerCase())?.parent && all.findIndex((o) => o.toLowerCase() === p.toLowerCase()) === i);
   const rows: AppRow[] = [
-    ...named.map((exec) => known.get(exec.toLowerCase()) ?? { name: exec, exec }),
+    ...named.map((exec) => known.get(exec.toLowerCase()) ?? found.find((f) => f.exec.toLowerCase() === exec.toLowerCase()) ?? { name: exec, exec }),
     ...choices.filter((c) => !c.parent && !named.some((p) => p.toLowerCase() === c.exec.toLowerCase())),
   ];
+  // a named one that isn't running may still be an installed app: its name and icon, asked once per set of names
+  const absent = named.filter((p) => !known.has(p.toLowerCase())).sort().join("\n");
+  useEffect(() => {
+    if (absent) SettingsService.FindApps(absent.split("\n")).then((a) => setFound(a ?? []));
+  }, [absent]);
   const q = query.toLowerCase();
   const matches = (r: AppRow) => `${r.name} ${r.exec} ${exitOf(r.exec)?.policy ?? ""}`.toLowerCase().includes(q);
   const shown = rows.filter((r) => !q || matches(r) || kids(r.exec).some(matches));

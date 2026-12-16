@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -44,6 +45,32 @@ func parseApps(paths []string) []ProcessChoice {
 	}
 	slices.SortFunc(apps, func(a, b ProcessChoice) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	return apps
+}
+
+// appOfExec is the app whose main executable is named exec, among the bundles in the
+// applications folders (installRank's order): a stat per bundle, no plist read.
+func appOfExec(exec string) (ProcessChoice, bool) {
+	if exec == "" || strings.ContainsAny(exec, "/*?[") {
+		return ProcessChoice{}, false
+	}
+	dirs := []string{"/Applications", "/System/Applications"}
+	if home, err := os.UserHomeDir(); err == nil {
+		dirs = append(dirs, filepath.Join(home, "Applications"))
+	}
+	for _, dir := range dirs {
+		bundles, _ := filepath.Glob(filepath.Join(dir, "*.app"))
+		for _, b := range bundles {
+			// stat, not a glob of the name: the volume folds case, as the core's match does (claude finds Claude)
+			m := filepath.Join(b, "Contents", "MacOS", exec)
+			if _, err := os.Stat(m); err != nil {
+				continue
+			}
+			if a, ok := appOfPath(m); ok {
+				return a, true
+			}
+		}
+	}
+	return ProcessChoice{}, false
 }
 
 // installRank orders where an app is installed, the likelier to be the one the user means first:

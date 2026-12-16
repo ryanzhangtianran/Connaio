@@ -138,6 +138,12 @@ func appOf(exe string) (desktopApp, bool) {
 	return desktopApp{}, false
 }
 
+// appOfExec is the installed application whose executable is named exec.
+func appOfExec(exec string) (ProcessChoice, bool) {
+	a, ok := appOf(exec)
+	return ProcessChoice{Name: a.name, Exec: a.exec, Icon: exec}, ok
+}
+
 // runningApps lists the installed applications that are running, by the executables in /proc.
 func runningApps() []ProcessChoice {
 	var apps []ProcessChoice
