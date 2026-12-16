@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { configuredRules, formRule, manualRule, ruleTargets } from "../src/appRules.ts";
+import { appRule, appRuleLine, configuredRules, formRule, manualRule, ruleTargets } from "../src/appRules.ts";
 
 test("a fixed exit is a unique standalone node, not the selected group or a provider-only member", () => {
   const node = { name: "🇺🇸 US 01", type: "Shadowsocks" };
@@ -47,4 +47,15 @@ test("a VPN group has one source and keeps search and edit indices aligned", () 
   assert.equal(rows.find(r => r.source?.includes("portal.example"))?.rule.index, 1);
   assert.equal(rows[2].source, own[2]);
   assert.equal(rows[3].source, undefined);
+});
+
+test("an app's exit rule round-trips with and without the port limit; other shapes are not its", () => {
+  const limited = "AND,((PROCESS-ANCESTOR,Claude),(DST-PORT,80/443)),HOME";
+  assert.equal(appRuleLine("Claude", "HOME", "80/443"), limited);
+  assert.deepEqual(appRule(limited), { app: "Claude", ports: "80/443", policy: "HOME" });
+  assert.equal(appRuleLine("Google Chrome", "GIA-Group"), "PROCESS-ANCESTOR,Google Chrome,GIA-Group");
+  assert.deepEqual(appRule("PROCESS-ANCESTOR,Google Chrome,GIA-Group"), { app: "Google Chrome", ports: "", policy: "GIA-Group" });
+  for (const rule of ["PROCESS-NAME,Claude,HOME", "AND,((PROCESS-ANCESTOR,Claude),(NETWORK,TCP)),HOME", "AND,((PROCESS-ANCESTOR,Claude),(DST-PORT,443),(NETWORK,TCP)),HOME", "DOMAIN,a.com,HOME"]) assert.equal(appRule(rule), null);
+  for (const app of ["", "a,b", "a(b)"]) assert.equal(appRuleLine(app, "HOME", "80/443"), "");
+  assert.equal(appRuleLine("Claude", ""), "");
 });

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { EnhancedService, SettingsService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
-import type { ProcessChoice, Status } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
+import { CoreService, EnhancedService, ProfileService, SettingsService } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
+import type { Conn, ProcessChoice, Status } from "../bindings/github.com/ryanzhangtianran/Connaio/internal/app";
 import { ListSetting, Switch, useSetting } from "./Settings";
 import { Icon } from "./icons";
 import { useFlip, usePoll } from "./hooks";
-import { cidr, plain, words } from "./format";
+import { cidr, errText, plain, words } from "./format";
+import { appRule, appRuleLine } from "./appRules";
+import { PolicySelect } from "./RuleDialog";
+import Dialog from "./Dialog";
 
 const sources: Record<string, string> = { app: "正在运行", network: "有网络连接" };
 
@@ -32,7 +35,7 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
   const [full, setFull] = useState<boolean | null>(null);
   useEffect(() => { refresh(); setFull(null); }, [mode]);
   const load = useCallback(() => SettingsService.ProcessChoices().then((c) => setChoices(c ?? [])), []);
-  usePoll(load, 5000, status.running && partial);
+  usePoll(load, 5000, status.running); // the exits card lists the apps whether or not partial enhancement is on
 
   const run = (key: string, p: Promise<unknown>) => {
     setBusy(key);
@@ -143,6 +146,117 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
           </div>
         </>}
       </section>
+
+      <AppExits status={status} choices={choices} />
     </div>
+  );
+}
+
+type AppRow = { name: string; exec: string };
+type AppExit = { index: number; policy: string; ports: string };
+
+// AppExits is the rules page's app rules seen by app: each running app (and each one a rule names)
+// with the exit its rule sends it to and its live connections. It keeps nothing of its own: the
+// rules are the user's own (ProfileService.UserItems), edited where they stand, so 规则 shows the same.
+function AppExits({ status, choices }: { status: Status; choices: ProcessChoice[] }) {
+  const [own, setOwn] = useState<string[]>([]);
+  const [conns, setConns] = useState<Conn[]>([]);
+  const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState<AppRow | null>(null);
+  const loadRules = () => ProfileService.UserItems().then((u) => setOwn(u.rules ?? []));
+  useEffect(() => { if (status.running) loadRules(); }, [status.running]);
+  usePoll(() => CoreService.Connections().then((c) => setConns(c ?? [])), 5000, status.running);
+
+  // an app's rule is the first naming it, the one the core reaches
+  const exits = new Map<string, AppExit & { app: string }>();
+  own.forEach((line, index) => {
+    const r = appRule(line);
+    if (r && !exits.has(r.app.toLowerCase())) exits.set(r.app.toLowerCase(), { ...r, index });
+  });
+  const known = new Map(choices.map((c) => [c.exec.toLowerCase(), c]));
+  const rows: AppRow[] = [
+    ...[...exits.values()].map((r) => ({ name: known.get(r.app.toLowerCase())?.name ?? r.app, exec: r.app })),
+    ...choices.filter((c) => !c.parent && !exits.has(c.exec.toLowerCase())),
+  ];
+  const q = query.toLowerCase();
+  const shown = rows.filter((r) => !q || `${r.name} ${r.exec} ${exits.get(r.exec.toLowerCase())?.policy ?? ""}`.toLowerCase().includes(q));
+  const count = (r: AppRow) => conns.filter((c) => c.app === r.name || c.process.toLowerCase() === r.exec.toLowerCase()).length;
+  const pick = () => SettingsService.PickApp().then((c) => { if (c.exec) setEditing(c); });
+
+  return (
+    <section className="card bento-card processes-card">
+      <div className="bento-head">
+        <span className="card-title t-purple"><Icon name="shuffle" className="card-icon" />应用出口</span>
+        <span className="muted small">按应用固定出口，与「规则」中的应用规则是同一批</span>
+      </div>
+      <div className="bento-toolbar">
+        <input className="dash-search" placeholder="搜索应用或出口" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <span className="grow" />
+        <button className="btn small-btn" disabled={!status.running} onClick={pick}>{words.pickApp}</button>
+      </div>
+      <div className="tree-rows">
+        {shown.length === 0 && <div className="plist-empty muted">{!status.running ? "内核未运行" : "没有找到应用"}</div>}
+        {shown.map((r) => {
+          const exit = exits.get(r.exec.toLowerCase());
+          const n = count(r);
+          return (
+            <div key={r.exec} className="plist-row static">
+              <div className="plist-main"><div className="plist-name" title={r.exec}>{r.name}</div></div>
+              <span className="muted small">{n ? `${n} 个连接` : "无连接"}</span>
+              <button className="btn small-btn" title="切换出口" disabled={!status.running} onClick={() => setEditing(r)}>
+                {exit ? `${exit.policy}${exit.ports ? ` · 仅 ${exit.ports}` : ""}` : "按默认规则"}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {editing && <AppExitDialog app={editing} exit={exits.get(editing.exec.toLowerCase())} onClose={() => { setEditing(null); loadRules(); }} />}
+    </section>
+  );
+}
+
+// AppExitDialog sets an app's exit: it rewrites the app's rule where it stands, adds one if it has
+// none, or removes it for the default routing. Limited to its ports (80/443 unless the rule names
+// others), the rule leaves SSH and every other port to the rules after it.
+function AppExitDialog({ app, exit, onClose }: { app: AppRow; exit?: AppExit; onClose: () => void }) {
+  const [policy, setPolicy] = useState(exit?.policy ?? "");
+  const [limited, setLimited] = useState(exit ? !!exit.ports : true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const ports = exit?.ports || "80/443";
+  const rule = policy && appRuleLine(app.exec, policy, limited ? ports : "");
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      if (!policy) { if (exit) await ProfileService.DeleteRule(exit.index); }
+      else if (exit) await ProfileService.EditRule(exit.index, rule);
+      else await ProfileService.AddRule(rule);
+      onClose();
+    } catch (e) {
+      setError(errText(e, "保存失败"));
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <Dialog title={`${app.name} 的出口`} sub="包含它启动的子进程；已建立的连接在重连后生效" className="narrow" locked={busy} onClose={onClose} foot={<>
+      <button className="btn" onClick={onClose}>取消</button>
+      <button className="btn primary" disabled={busy || (policy ? !rule : !exit)} title={policy && !rule ? "应用名里有逗号或括号，请在「规则」中手写" : ""} onClick={save}>完成</button>
+    </>}>
+      <div className="form-grid rule-form">
+        <label htmlFor="rule-target">出口</label>
+        <PolicySelect id="rule-target" value={policy} onChange={setPolicy} onError={setError}>
+          <option value="">按默认规则分流</option>
+        </PolicySelect>
+        {rule && <><label>规则</label><code className="small" style={{ overflowWrap: "anywhere" }}>{rule}</code></>}
+        {error && <><span /><div className="small error">{error}</div></>}
+      </div>
+      {policy && (
+        <div className="setting-row option-row">
+          <div><div>仅 {ports} 端口</div><div className="muted small">SSH（22）等其他端口不受影响，继续按其他规则分流</div></div>
+          <Switch on={limited} onChange={setLimited} />
+        </div>
+      )}
+    </Dialog>
   );
 }

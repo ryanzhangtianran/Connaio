@@ -21,6 +21,28 @@ export function age(start: string) {
   return s < 60 ? `${s} 秒` : s < 3600 ? `${Math.floor(s / 60)} 分` : `${Math.floor(s / 3600)} 时`;
 }
 
+// PolicySelect picks a rule's exit among what the core can route to (ruleTargets): fixed nodes,
+// groups, DIRECT and REJECT; an exit the profile no longer has stays listed as it is saved.
+// children are options ahead of them (应用出口's "no rule").
+export function PolicySelect({ id, value, onChange, onError, children }: {
+  id: string; value: string; onChange: (v: string) => void; onError: (text: string) => void; children?: React.ReactNode;
+}) {
+  const [targets, setTargets] = useState<ReturnType<typeof ruleTargets> | null>(null);
+  useEffect(() => {
+    CoreService.Groups().then((g) => setTargets(ruleTargets(g ?? []))).catch((e) => onError(errText(e, "读取出口失败")));
+  }, []);
+  const known = value === "DIRECT" || value === "REJECT" || targets?.nodes.includes(value) || targets?.groups.includes(value);
+  return (
+    <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+      {children}
+      {value && !known && <option value={value}>{value}</option>}
+      {!!targets?.nodes.length && <optgroup label="节点（固定出口）">{targets.nodes.map((n) => <option key={n} value={n}>{n}</option>)}</optgroup>}
+      {!!targets?.groups.length && <optgroup label="策略组">{targets.groups.map((n) => <option key={n} value={n}>{n}</option>)}</optgroup>}
+      <optgroup label="其他"><option>DIRECT</option><option>REJECT</option></optgroup>
+    </select>
+  );
+}
+
 // RuleDialog adds a rule, for a connection (its host suggested, 立即生效 reconnecting it) or from the
 // rules page, kept for now or written to the override; or edits one of the user's own (editing).
 export function RuleDialog({ conn, editing, onClose }: { conn?: Conn; editing?: { index: number; rule: string }; onClose: () => void }) {
@@ -29,17 +51,12 @@ export function RuleDialog({ conn, editing, onClose }: { conn?: Conn; editing?: 
   const [raw, setRaw] = useState(editing?.rule ?? "");
   const [type, setType] = useState(saved?.type ?? (conn && isIP(conn.host) ? "IP-CIDR" : "DOMAIN-SUFFIX"));
   const [value, setValue] = useState(saved?.value ?? (conn ? suggest(conn, type) : ""));
-  const [targets, setTargets] = useState<ReturnType<typeof ruleTargets> | null>(null);
   const [policy, setPolicy] = useState(saved?.policy ?? "DIRECT");
   const [noResolve, setNoResolve] = useState(saved?.noResolve ?? true);
   const [permanent, setPermanent] = useState(!conn);
   const [reconnect, setReconnect] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    CoreService.Groups().then((g) => setTargets(ruleTargets(g ?? []))).catch((e) => setError(errText(e, "读取出口失败")));
-  }, []);
-  const known = policy === "DIRECT" || policy === "REJECT" || targets?.nodes.includes(policy) || targets?.groups.includes(policy);
 
   const payload = value.trim();
   const fields = [type, payload, policy, ...(ipTypes.has(type) && noResolve ? ["no-resolve"] : [])].join(",");
@@ -86,12 +103,7 @@ export function RuleDialog({ conn, editing, onClose }: { conn?: Conn; editing?: 
           <label>值</label>
           <input {...plain} autoFocus={!conn} placeholder="如 google.com、10.0.0.0/8、ghostty" value={value} onChange={(e) => setValue(e.target.value)} />
           <label htmlFor="rule-target">策略</label>
-          <select id="rule-target" value={policy} onChange={(e) => setPolicy(e.target.value)}>
-            {policy && !known && <option value={policy}>{policy}</option>}
-            {!!targets?.nodes.length && <optgroup label="节点（固定出口）">{targets.nodes.map((n) => <option key={n} value={n}>{n}</option>)}</optgroup>}
-            {!!targets?.groups.length && <optgroup label="策略组">{targets.groups.map((n) => <option key={n} value={n}>{n}</option>)}</optgroup>}
-            <optgroup label="其他"><option>DIRECT</option><option>REJECT</option></optgroup>
-          </select>
+          <PolicySelect id="rule-target" value={policy} onChange={setPolicy} onError={setError} />
         </>}
         {!editing && <>
           <label>有效期</label>

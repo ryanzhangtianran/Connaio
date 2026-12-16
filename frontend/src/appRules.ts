@@ -62,3 +62,18 @@ export function configuredRules<T extends { index: number; type: string }>(
     return { rule, index, size, source, origin };
   });
 }
+
+// An app's exit rule, the two shapes 增强's 应用出口 reads and writes: every port, or only some
+// (80/443, which leaves SSH and the rest to the other rules). ports is "" for every port.
+const appRuleRe = /^(?:PROCESS-ANCESTOR,([^,()]+)|AND,\(\(PROCESS-ANCESTOR,([^,()]+)\),\(DST-PORT,([\d/-]+)\)\)),([^,]+)$/;
+export function appRule(rule: string) {
+  const m = appRuleRe.exec(rule);
+  return m && { app: m[1] ?? m[2], ports: m[3] ?? "", policy: m[4] };
+}
+
+// "" for a name the rule can't carry (a comma or bracket in it), as manualRule answers.
+export function appRuleLine(app: string, policy: string, ports = "") {
+  const line = ports ? `AND,((PROCESS-ANCESTOR,${app}),(DST-PORT,${ports})),${policy}` : `PROCESS-ANCESTOR,${app},${policy}`;
+  const back = appRule(line);
+  return back?.app === app && back.policy === policy ? manualRule(line) : "";
+}
