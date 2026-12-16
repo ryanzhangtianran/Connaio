@@ -728,12 +728,17 @@ tr.muted td.rule-actions { text-decoration: none; }
 .processes-card .plist-row.sub .plist-main { padding-left: 38px; } /* under the parent's name, past its icon */
 .processes-card .tree .plist-row.sub { margin-left: 0; padding-left: 18px; }
 .app-state { flex: none; width: 84px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.app-exit { flex: none; width: 132px; text-align: center; }
-.btn.app-exit { justify-content: space-between; gap: 8px; padding: 0 10px; }
-.btn.app-exit > span { overflow: hidden; text-overflow: ellipsis; }
-.btn.app-exit > .muted { flex: none; font-size: 11px; }
-.btn.app-exit.none { justify-content: center; color: var(--text-2); }
-.app-take { flex: none; width: 40px; display: flex; justify-content: flex-end; }
+/* the exit: read as the row's text, a control only on hover; name, ports and chevron start and end
+   at the same x on every row, under the head's label */
+.app-exit { flex: none; width: 148px; padding: 0 8px; text-align: left; }
+button.app-exit { display: flex; align-items: center; gap: 6px; height: 24px; border: 0; border-radius: 6px; background: none; font-size: 13px; color: inherit; }
+button.app-exit:not(:disabled):hover { background: var(--hover); }
+button.app-exit:disabled { opacity: 0.5; }
+.app-exit-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-exit.none .app-exit-name { color: var(--text-2); }
+.app-exit-ports { flex: none; padding: 0 5px; border-radius: 4px; background: var(--track); color: var(--text-2); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.app-exit-more { flex: none; width: 12px; height: 12px; margin-left: auto; color: var(--text-2); opacity: 0.6; }
+.app-take { flex: none; width: 44px; display: flex; justify-content: center; text-align: center; }
 .processes-card .tree-rows { overflow-y: scroll; } /* the scrollbar's 6px always there, so the head's columns sit over the rows' with few rows or many */
 .app-head { padding-block: 6px !important; padding-right: 24px !important; border-bottom: 1px solid var(--line); margin: 0 -18px; }
 .app-head .plist-main { padding-left: 18px; }

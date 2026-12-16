@@ -4,20 +4,11 @@ import type { Conn, ProcessChoice, Status } from "../bindings/github.com/ryanzha
 import { ListSetting, Switch, useSetting } from "./Settings";
 import { Icon } from "./icons";
 import { useFlip, usePoll } from "./hooks";
-import { cidr, errText, plain, words } from "./format";
+import { cidr, errText, words } from "./format";
 import { appRule, appRuleLine } from "./appRules";
 import { PolicySelect } from "./RuleDialog";
 import { ClientIcon } from "./ConnectionViews";
 import Dialog from "./Dialog";
-
-const sources: Record<string, string> = { app: "正在运行", network: "有网络连接" };
-
-// tools are command-line programs that ignore the system proxy; picking one captures it and what it
-// spawns (git's ssh and git-remote-https, pip's and npm's downloads) by PROCESS-ANCESTOR, which
-// matches the executable's name anywhere up the chain, symlinks and shebangs resolved: pip and
-// conda run as macOS's framework Python, npm and npm-installed CLIs as node; native claude is a
-// file named for its version, so no name catches it.
-const defaultTools = ["ssh", "scp", "sftp", "rsync", "git", "curl", "wget", "python", "node", "go", "kubectl", "codex"];
 
 type AppRow = { name: string; exec: string; source?: string; icon?: string };
 type AppExit = { index: number; policy: string; ports: string };
@@ -33,7 +24,6 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
   const [processes, setProcesses] = useSetting<string[]>("capture.processes", []);
   const [choices, setChoices] = useState<ProcessChoice[]>([]);
   const [query, setQuery] = useState("");
-  const [newTool, setNewTool] = useState("");
   const [own, setOwn] = useState<string[]>([]);
   const [conns, setConns] = useState<Conn[]>([]);
   const [editing, setEditing] = useState<AppRow | null>(null);
@@ -79,18 +69,15 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
   const exitOf = (exec: string) => exits.get(exec.toLowerCase());
 
   const known = new Map(choices.map((c) => [c.exec.toLowerCase(), c]));
-  // the tools: the defaults plus whatever was picked by name, minus those running now, which show
-  // in the tree under the app they were started from
-  const toolNames = [...new Set([...defaultTools, ...picked].map((t) => t.toLowerCase()))].filter((t) => !known.has(t)).sort();
-  const isTool = (exec: string) => toolNames.includes(exec.toLowerCase());
-  const pickedTools = toolNames.filter(has);
-  const setTools = (on: boolean) => setProcesses(on ? [...picked, ...toolNames.filter((t) => !has(t))] : picked.filter((p) => !isTool(p)));
   // the tree: apps and processes under no app on top, networked processes nested under the app
   // they were started from (claude under Ghostty), which is what capturing that app covers
   const kids = (exec: string) => choices.filter((c) => c.parent?.toLowerCase() === exec.toLowerCase());
-  // the picked first, then those a rule names, then the rest that run
+  // the picked first, then those a rule names, then the rest that run. One picked or ruled by name
+  // and not running now is a command (ssh, git, codex): PROCESS-ANCESTOR matches the executable's
+  // name anywhere up the chain, symlinks and shebangs resolved, so pip and conda are python, npm and
+  // npm-installed CLIs node; native claude is a file named for its version, which no name catches.
   const named = [...picked, ...[...exits.values()].map((r) => r.app)]
-    .filter((p, i, all) => !isTool(p) && !known.get(p.toLowerCase())?.parent && all.findIndex((o) => o.toLowerCase() === p.toLowerCase()) === i);
+    .filter((p, i, all) => !known.get(p.toLowerCase())?.parent && all.findIndex((o) => o.toLowerCase() === p.toLowerCase()) === i);
   const rows: AppRow[] = [
     ...named.map((exec) => known.get(exec.toLowerCase()) ?? { name: exec, exec }),
     ...choices.filter((c) => !c.parent && !named.some((p) => p.toLowerCase() === c.exec.toLowerCase())),
@@ -98,7 +85,14 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
   const q = query.toLowerCase();
   const matches = (r: AppRow) => `${r.name} ${r.exec} ${exitOf(r.exec)?.policy ?? ""}`.toLowerCase().includes(q);
   const shown = rows.filter((r) => !q || matches(r) || kids(r.exec).some(matches));
-  const showTools = !q || "命令行工具".includes(q) || toolNames.some((t) => matches({ name: t, exec: t }));
+  // a name the list doesn't have is a command to add: taken by partial enhancement when that is on,
+  // else its exit is what is asked
+  const typed = query.trim();
+  const addable = typed && !/[,()]/.test(typed) && !rows.some((r) => r.exec.toLowerCase() === q.trim() || r.name.toLowerCase() === q.trim());
+  const add = () => {
+    if (partial) toggle(typed, true); else setEditing({ name: typed, exec: typed });
+    setQuery("");
+  };
   const off = !status.running || !!busy || !rooted;
   const enhNote = busy === "enh" ? "切换中…" : !rooted ? "需先在「通用」中授予 root 权限" : "";
   const partialNote = busy === "partial" ? "切换中…" : !rooted ? "需先在「通用」中授予 root 权限" : partial && mode === "tun" ? `${words.enhanced}已接管全部流量，关闭后恢复${words.partial}` : "";
@@ -110,9 +104,11 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
     const n = conns.filter((c) => c.app === r.name || c.process.toLowerCase() === r.exec.toLowerCase()).length;
     return <>
       <span className="app-state muted small">{n ? `${n} 个连接` : state}</span>
-      <button className={`btn small-btn app-exit${exit ? "" : " none"}`} title={exit ? `${exit.policy}${exit.ports ? `，仅 ${exit.ports} 端口` : ""}` : "按默认规则分流，点击指定出口"}
+      <button className={`app-exit${exit ? "" : " none"}`} title={exit ? `${exit.policy}${exit.ports ? `，仅 ${exit.ports} 端口` : ""}` : "按默认规则分流，点击指定出口"}
         disabled={!status.running} onClick={(e) => { e.preventDefault(); setEditing(r); }}>
-        <span>{exit ? exit.policy : "默认"}</span>{exit?.ports && <span className="muted">{exit.ports}</span>}
+        <span className="app-exit-name">{exit ? exit.policy : "默认"}</span>
+        {exit?.ports && <span className="app-exit-ports">{exit.ports}</span>}
+        <Icon name="more" className="app-exit-more" />
       </button>
       {partial && <span className="app-take" onClick={(e) => e.stopPropagation()}>{take}</span>}
     </>;
@@ -143,7 +139,7 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
           </div>
         </div>
         <div className="bento-toolbar">
-          <input data-search className="dash-search" placeholder="搜索应用或出口" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input data-search className="dash-search" placeholder="搜索，或输入命令名添加" value={query} onChange={(e) => setQuery(e.target.value)} />
           <span className="grow" />
           <button className="btn small-btn" disabled={!status.running} onClick={pick}>{words.pickApp}</button>
           <button className="btn small-btn" onClick={() => { load(); loadRules(); }}>刷新</button>
@@ -155,29 +151,16 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
           {partial && <span className="app-take">接管</span>}
         </div>
         <div className="tree tree-rows" ref={flip.ref}>
-          {showTools && <details className="plist-group">
-            <summary className="plist-row static">
-              <div className="plist-main"><ClientIcon command /><div className="plist-name">命令行工具</div></div>
-              <span className="app-state" /><span className="app-exit" />
-              {partial && <span className="app-take" onClick={(e) => e.stopPropagation()}><Switch on={pickedTools.length > 0} onChange={setTools} /></span>}
-            </summary>
-            {toolNames.map((t) => (
-              <div key={t} className="plist-row static sub">
-                <div className="plist-main"><div className="plist-name">{t}</div></div>
-                {cells({ name: t, exec: t }, "", <Switch on={has(t)} onChange={(v) => toggle(t, v)} />)}
-              </div>
-            ))}
-            {partial && <form className="plist-row static sub" onSubmit={(e) => { e.preventDefault(); const t = newTool.trim(); if (t && !has(t)) toggle(t, true); setNewTool(""); }}>
-              <input className="grow" {...plain} placeholder="命令名，如 codex、uv" value={newTool} onChange={(e) => setNewTool(e.target.value)} />
-              <button className="btn" type="submit" disabled={!newTool.trim()}>添加</button>
-            </form>}
-          </details>}
-          {shown.length === 0 && !showTools && <div className="plist-empty muted">没有找到应用或进程</div>}
+          {shown.length === 0 && !addable && <div className="plist-empty muted">没有找到应用或进程</div>}
+          {addable && <div className="plist-row static">
+            <div className="plist-main"><ClientIcon command /><div className="plist-name">{typed}</div></div>
+            <button className="btn small-btn" disabled={!status.running} onClick={add}>按名称添加命令</button>
+          </div>}
           {shown.map((r) => {
             const ks = kids(r.exec);
             const row = <>
               <div className="plist-main"><ClientIcon path={r.icon} command={!r.icon} /><div className="plist-name" title={r.exec}>{r.name}</div></div>
-              {cells(r, sources[r.source ?? ""] ?? "未运行", <Switch on={has(r.exec)} onChange={(v) => toggle(r.exec, v)} />)}
+              {cells(r, r.source ? "" : "未运行", <Switch on={has(r.exec)} onChange={(v) => toggle(r.exec, v)} />)}
             </>;
             if (ks.length === 0) return <div key={r.exec} data-flip={r.exec} className="plist-row static">{row}</div>;
             return (
@@ -186,7 +169,7 @@ export default function Processes({ status, mode, rooted }: { status: Status; mo
                 {ks.map((k) => (
                   <div key={k.exec} className="plist-row static sub">
                     <div className="plist-main"><div className="plist-name">{k.name}</div></div>
-                    {cells(k, has(r.exec) ? "随应用接管" : "有网络连接", <Switch on={has(k.exec) || has(r.exec)} disabled={has(r.exec)} onChange={(v) => toggle(k.exec, v)} />)}
+                    {cells(k, has(r.exec) ? "随应用接管" : "", <Switch on={has(k.exec) || has(r.exec)} disabled={has(r.exec)} onChange={(v) => toggle(k.exec, v)} />)}
                   </div>
                 ))}
               </details>
