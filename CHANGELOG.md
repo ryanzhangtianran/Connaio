@@ -2,6 +2,13 @@
 
 历史版本已整合为里程碑小版本。每个版本末尾的链接指向对应的 GitHub Release，可下载各平台安装包。
 
+## 2.5.7 · 同名应用按安装位置决定显示哪一个
+
+- **明确的优先级** 两个应用的可执行文件名只差大小写时，列表显示哪一个不再取决于路径的字母顺序，而是按安装位置：先 `/Applications` 和 `/System/Applications`，再用户自己的 `~/Applications`，最后是其他位置（如应用放在 Application Support 里的私有副本）。
+- **常见情况不变** Claude 桌面版与 Claude Code 自带的 `claude.app` 同时运行时仍显示 `Claude`；应用规则的匹配同样不受影响。
+
+[下载 2.5.7](https://github.com/ryanzhangtianran/Connaio/releases/tag/v2.5.7)
+
 ## 2.5.6 · 修复同名应用的显示名来回变化
 
 - **应用列表** 两个应用的可执行文件名只差大小写时（如 Claude 桌面版和 Claude Code 自带的 `claude.app`），「增强」页的应用出口和部分增强列表里的名字不再在 `Claude` 与 `claude` 之间跳动，固定显示路径靠前的那个（通常是 `/Applications` 下的）。
