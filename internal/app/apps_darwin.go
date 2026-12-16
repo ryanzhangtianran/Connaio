@@ -71,7 +71,7 @@ func appOfPath(path string) (ProcessChoice, bool) {
 	if !ok || strings.Contains(exe, "/") {
 		return ProcessChoice{}, false
 	}
-	return ProcessChoice{Name: strings.TrimSuffix(filepath.Base(bundle), ".app"), Exec: exe, Source: "app"}, true
+	return ProcessChoice{Name: strings.TrimSuffix(filepath.Base(bundle), ".app"), Exec: exe, Source: "app", Icon: bundle}, true
 }
 
 // procTable reads the process table from the kernel, each process's executable by its path: a
@@ -122,7 +122,7 @@ func appExecutable(bundle string) (ProcessChoice, error) {
 	if err != nil {
 		return ProcessChoice{}, fmt.Errorf("%s 不是应用程序: %w", bundle, err)
 	}
-	return ProcessChoice{Name: strings.TrimSuffix(filepath.Base(bundle), ".app"), Exec: strings.TrimSpace(string(out)), Source: "app"}, nil
+	return ProcessChoice{Name: strings.TrimSuffix(filepath.Base(bundle), ".app"), Exec: strings.TrimSpace(string(out)), Source: "app", Icon: bundle}, nil
 }
 
 // appName names a Linux executable's application; here bundles (bundleOf) already fold processes into apps.

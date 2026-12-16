@@ -46,15 +46,17 @@ export function Routes({ shown, routes }: { shown: string; routes: Map<string, C
 // ClientIcon is a client's Finder icon (an app's, or an executable's generic one), a reverse
 // tunnel's tile (clientOf's "tunnel": the tunnels page's servers on blue, as the cards' switches), or
 // a device glyph.
-export function ClientIcon({ path }: { path?: string }) {
+// command: a program known by name only (the enhanced page's tools, an app not running), with no
+// file to ask Finder about, which has a blank page for a path that isn't there: the command glyph.
+export function ClientIcon({ path, command }: { path?: string; command?: boolean }) {
   const tunnel = path === "tunnel";
-  const src = useCachedURL(tunnel ? undefined : path || (platform === "linux" ? "device" : undefined), SettingsService.AppIcon); // Linux has a theme icon for devices
+  const src = useCachedURL(tunnel || command ? undefined : path || (platform === "linux" ? "device" : undefined), SettingsService.AppIcon); // Linux has a theme icon for devices
   if (tunnel) return <span className="client-icon tunnel"><Icon name="tunnels" className="" /></span>;
   if (src) return <img className="client-icon" src={src} alt="" />;
   return (
     <span className="client-icon device">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-        <path d={path ? "M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 9l3 3-3 3M13 15h3" : "M4 6h12a1 1 0 0 1 1 1v8H3V7a1 1 0 0 1 1-1zM1.5 18h17M19 9h3v10h-3z"} />
+        <path d={path || command ? "M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 9l3 3-3 3M13 15h3" : "M4 6h12a1 1 0 0 1 1 1v8H3V7a1 1 0 0 1 1-1zM1.5 18h17M19 9h3v10h-3z"} />
       </svg>
     </span>
   );

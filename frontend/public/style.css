@@ -723,6 +723,20 @@ tr.muted td.rule-actions { text-decoration: none; }
 .processes-card .tree-rows { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -18px -14px; }
 .processes-card .tree-rows > :first-child { border-top: 0; }
 .processes-card .plist-row { padding: 10px 18px; }
+/* the app list's columns, as wide on every row (and the head above them) so they line up: state, exit, take */
+.processes-card .plist-main { display: flex; align-items: center; gap: 8px; }
+.processes-card .plist-row.sub .plist-main { padding-left: 38px; } /* under the parent's name, past its icon */
+.processes-card .tree .plist-row.sub { margin-left: 0; padding-left: 18px; }
+.app-state { flex: none; width: 84px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-exit { flex: none; width: 132px; text-align: center; }
+.btn.app-exit { justify-content: space-between; gap: 8px; padding: 0 10px; }
+.btn.app-exit > span { overflow: hidden; text-overflow: ellipsis; }
+.btn.app-exit > .muted { flex: none; font-size: 11px; }
+.btn.app-exit.none { justify-content: center; color: var(--text-2); }
+.app-take { flex: none; width: 40px; display: flex; justify-content: flex-end; }
+.processes-card .tree-rows { overflow-y: scroll; } /* the scrollbar's 6px always there, so the head's columns sit over the rows' with few rows or many */
+.app-head { padding-block: 6px !important; padding-right: 24px !important; border-bottom: 1px solid var(--line); margin: 0 -18px; }
+.app-head .plist-main { padding-left: 18px; }
 /* proxy diagnostics: a compact utility window, white log under a toolbar */
 .sheet.diag-sheet { width: min(560px, calc(100vw - 40px)); }
 .diag-sheet .sheet-head { padding: 12px 16px 10px; }

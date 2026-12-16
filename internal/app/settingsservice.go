@@ -138,6 +138,7 @@ type ProcessChoice struct {
 	Exec   string `json:"exec"`             // executable name the PROCESS-ANCESTOR match uses, e.g. "Feishu"
 	Source string `json:"source"`           // "app": running app, "network": has live connections
 	Parent string `json:"parent,omitempty"` // the app it runs under, whose capture covers it (network only)
+	Icon   string `json:"icon,omitempty"`   // the file whose icon stands for it (SettingsService.AppIcon): the bundle, or the executable
 }
 
 // ProcessChoices lists running apps and processes with live connections, apps first.
@@ -155,7 +156,7 @@ func (s *SettingsService) ProcessChoices() []ProcessChoice {
 			}
 			if c.Process != "" && !seen[strings.ToLower(c.Process)] {
 				seen[strings.ToLower(c.Process)] = true
-				network = append(network, ProcessChoice{Name: c.Process, Exec: c.Process, Source: "network"})
+				network = append(network, ProcessChoice{Name: c.Process, Exec: c.Process, Source: "network", Icon: c.Path})
 			}
 		}
 		slices.SortFunc(network, func(a, b ProcessChoice) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })

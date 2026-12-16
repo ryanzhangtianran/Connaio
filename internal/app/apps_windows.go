@@ -45,7 +45,7 @@ func (s *SettingsService) PickApp() (ProcessChoice, error) {
 		return ProcessChoice{}, err
 	}
 	exe := filepath.Base(path)
-	return ProcessChoice{Name: strings.TrimSuffix(exe, filepath.Ext(exe)), Exec: exe, Source: "app"}, nil
+	return ProcessChoice{Name: strings.TrimSuffix(exe, filepath.Ext(exe)), Exec: exe, Source: "app", Icon: path}, nil
 }
 
 const windowsLogo = "data:image/svg+xml," +
