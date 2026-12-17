@@ -82,7 +82,7 @@ export function RuleDialog({ conn, editing, onClose }: { conn?: Conn; editing?: 
   };
 
   return (
-    <Dialog title={editing ? "编辑规则" : "添加规则"} sub={conn && `${conn.host}${conn.process ? ` · ${conn.process}` : ""}`} className="narrow" locked={busy} onClose={onClose} foot={<>
+    <Dialog title={editing ? "编辑规则" : "添加规则"} sub={conn && `${conn.host}${conn.process ? ` · ${conn.inbound === "Inner" ? "Connaio" : conn.process}` : ""}`} className="narrow" locked={busy} onClose={onClose} foot={<>
       <button className="btn" onClick={onClose}>取消</button>
       <button className="btn primary" disabled={busy || !rule} title={!manual && payload.includes(",") ? "值里不能有逗号，请改用手写规则" : ""} onClick={save}>完成</button>
     </>}>

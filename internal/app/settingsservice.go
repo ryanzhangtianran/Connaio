@@ -151,7 +151,9 @@ func (s *SettingsService) ProcessChoices() []ProcessChoice {
 	if conns, err := s.core.connections(true); err == nil { // processes outside the scope are the ones to add
 		var network []ProcessChoice
 		for _, c := range conns {
-			if systemDaemon(c.Path) || c.System || bundleOf(c.Path) != "" { // a bundle's helper: its app's capture covers it
+			// a bundle's helper: its app's capture covers it. The core's own (its DNS, named "mihomo"
+			// with no path) is no process to capture, and PROCESS-ANCESTOR can't match it
+			if systemDaemon(c.Path) || c.System || bundleOf(c.Path) != "" || c.Inbound == "Inner" {
 				continue
 			}
 			if c.Process != "" && !seen[strings.ToLower(c.Process)] {
